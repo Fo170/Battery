@@ -1,6 +1,6 @@
 /**
  * @file Battery.h
- * @brief Battery v0.1.5 — façade unifiée « tout type de batterie ».
+ * @brief Battery v0.1.6 — façade unifiée « tout type de batterie ».
  * @author FOURNET Olivier (olivier.fournet@free.fr)
  * @license GPL-3.0-only
  *
@@ -12,7 +12,7 @@
  * qui les câble. Aucun algorithme n'est réimplémenté ici :
  *
  *     CoulombsAh           3.1.1  intégrateur PUR (compte, ne modélise rien)
- *     BatteryModels        2.6.0  modèle physique, 20 technologies
+ *     BatteryModels        2.7.0  modèle physique, 20 technologies
  *     BatteryKalman        2.4.1  SoC fusionné + capacité apprise (EKF 2D)
  *     BatteryLifePredictor 1.5.1  usure, SOH, fin de vie
  *     BatteryFusion        1.1.0  arbitrage d'estimations (médiane + MAD)
@@ -83,14 +83,14 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.5"
+#define __BATTERY_H_VERSION__ "0.1.6"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
 // versions du README.md et dans le CHANGELOG.md — ensemble, avec le gitlink
 // du sous-module correspondant.
 #define BATTERY_PIN_COULOMBSAH           "3.1.1"
-#define BATTERY_PIN_BATTERYMODELS        "2.6.0"
+#define BATTERY_PIN_BATTERYMODELS        "2.7.0"
 #define BATTERY_PIN_BATTERYKALMAN        "2.4.1"
 #define BATTERY_PIN_BATTERYLIFEPREDICTOR "1.5.1"
 #define BATTERY_PIN_BATTERYFUSION        "1.1.0"
@@ -280,8 +280,21 @@ public:
         if (!isfinite(dt_s) || dt_s <= 0.0f) return false;
 
         // 1. Intégration — η porte sur le COURANT, jamais sur dt.
-        const float eta = (current > 0.0f) ? _etaCharge
-                        : (current < 0.0f ? _etaDischarge : 1.0f);
+        //    v0.1.6 : sur un PLOMB, `setGassingModel(true)` remplace l'η de
+        //    charge constant par la loi PVsyst (`tech_Pb_chargeEfficiency`) :
+        //    au-delà du seuil de dégagement, une part du courant part en gaz et
+        //    ne charge pas. Sans cela, η = 0,90 sur-comptait la charge.
+        float eta;
+        if (current > 0.0f) {
+            eta = _gasEnabled
+                ? tech_Pb_chargeEfficiency(current,
+                                           voltage / (float)_model.getCellCount(),
+                                           temperature, _etaCharge,
+                                           _gasIref, _gasDelta, _gasV25, _gasTempco)
+                : _etaCharge;
+        } else {
+            eta = (current < 0.0f) ? _etaDischarge : 1.0f;
+        }
         const float dC = current * eta * dt_s;
         if (isfinite(dC)) _coulomb.addCoulombs(dC);
 
@@ -338,6 +351,35 @@ public:
         if (isfinite(etaDischarge) && etaDischarge > 0.0f && etaDischarge <= 1.0f)
             _etaDischarge = etaDischarge;
     }
+
+    /**
+     * @brief Active la loi de GAZAGE (PVsyst) sur le rendement de charge.
+     *
+     * @param enable  true = η de charge calculé par `tech_Pb_chargeEfficiency()`
+     * @param iRef_A  Courant de dégagement au seuil (A) — 0,45 A calé
+     * @param delta   Pente exponentielle (V⁻¹) — 11,7 PVsyst
+     * @param vGas25  Seuil de dégagement à 25 °C (V/cell) — 2,35
+     * @param tempco  Dérive du seuil (V/°C/cell) — −0,005
+     *
+     * ⚠️ **Plomb seulement** (`techUsesGassing()`) : sur une autre technologie,
+     *    l'appel est sans effet (`isGassingModelOn()` reste false) — un lithium
+     *    ne gazze pas dans son domaine d'usage, et NiMH/NiCd ont leur propre
+     *    signal de fin de charge (−ΔV, `tech_NiMh_endOfCharge()`).
+     *
+     * ⚠️ `eta_base` reste `setEfficiency()` : la loi de gazage ne peut que
+     *    RÉDUIRE η, jamais l'augmenter.
+     */
+    void setGassingModel(bool enable, float iRef_A = 0.45f, float delta = 11.7f,
+                         float vGas25 = 2.35f, float tempco = -0.005f) {
+        _gasEnabled = enable && techUsesGassing(_model.getTechnology());
+        if (isfinite(iRef_A) && iRef_A > 0.0f)  _gasIref   = iRef_A;
+        if (isfinite(delta)  && delta  > 0.0f)  _gasDelta  = delta;
+        if (isfinite(vGas25) && vGas25 > 0.0f)  _gasV25    = vGas25;
+        if (isfinite(tempco))                   _gasTempco = tempco;
+    }
+
+    /** @return La loi de gazage est-elle active ? */
+    bool isGassingModelOn() const { return _gasEnabled; }
 
     /**
      * @brief Déclare une capacité MESURÉE (décharge contrôlée).
@@ -475,6 +517,14 @@ private:
 
     float        _etaCharge    = BATTERY_ETA_CHARGE;
     float        _etaDischarge = BATTERY_ETA_DISCHARGE;
+
+    // Gazage (plomb) — v0.1.6. Désactivé par défaut : le comportement de
+    // `update()` reste alors exactement celui d'avant.
+    bool  _gasEnabled = false;
+    float _gasIref    = 0.45f;    // A    — courant de dégagement au seuil
+    float _gasDelta   = 11.7f;    // V⁻¹  — pente exponentielle (PVsyst)
+    float _gasV25     = 2.35f;    // V/cell — seuil à 25 °C
+    float _gasTempco  = -0.005f;  // V/°C/cell
     float        _capacityNew  = 0.0f;
     bool         _lifeReady    = false;
     bool         _begun        = false;

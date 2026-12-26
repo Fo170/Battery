@@ -4,6 +4,21 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.6] — 2026-12-26 — étape Plomb (branchement du gazage)
+
+### Modifié
+
+- **Pin `BatteryModels` 2.6.0 → 2.7.0** (sous-module) : étape **Plomb** —
+  `tech_Pb_chargeStage()` (BULK / ABSORPTION / FLOAT), `tech_Pb_psocFactor()`,
+  `tech_Pb_corrosionRate()`, gazage **paramétrable**, `techUsesGassing()`.
+- **La façade branche enfin le gazage** : `Battery::setGassingModel(bool,
+  iRef_A, delta, vGas25, tempco)` remplace l'η de charge constant par
+  `tech_Pb_chargeEfficiency()` — au-delà du seuil de dégagement, une part du
+  courant part en gaz et ne charge pas. **Plomb seulement**
+  (`techUsesGassing()`) ; **désactivé par défaut** (comportement de `update()`
+  inchangé tant qu'on ne l'active pas). `isGassingModelOn()` pour l'état.
+- `BATTERY_PIN_BATTERYMODELS` → `"2.7.0"` ; README, `lib_deps.ini`, exemple alignés.
+
 ## [0.1.5] — 2026-12-26 — portabilité : les cibles autres qu'ESP8266 compilent en `strict`
 
 ### Modifié
