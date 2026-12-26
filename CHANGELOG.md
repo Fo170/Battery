@@ -4,6 +4,26 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.8] — 2026-12-26 — étape Nickel
+
+### Modifié
+
+- **Pin `BatteryModels` 2.8.0 → 2.9.0** (sous-module) : **étape Nickel** —
+  `tech_NiMh_overcharge()` / `tech_NiMh_overchargeCurrent()` (surcharge au-delà
+  de **C/10**), `tech_NiCd_memoryFactor()` (effet mémoire), `techIsNickel()`.
+
+### Ajouté — la façade branche la fin de charge nickel
+
+- **`endOfCharge()`** → fin de charge **NiMH / NiCd / NiZn** détectée par
+  **−ΔV ou ΔT/Δt** entre deux échantillons (`tech_NiMh_endOfCharge` /
+  `tech_NiCd_endOfCharge`). `false` hors nickel, hors charge, ou au premier
+  échantillon (une pente demande deux points).
+  ⚠️ La façade **signale**, elle ne coupe pas la charge.
+- **`overcharge()`** / **`overchargeCurrent()`** → courant de charge au-delà de
+  **C/10** (surcharge NiMH : la charge n'est plus absorbée, elle s'hydrolyse) et
+  l'excès en ampères.
+- `BATTERY_PIN_BATTERYMODELS` → `"2.9.0"` ; README, `lib_deps.ini`, exemple alignés.
+
 ## [0.1.7] — 2026-12-26 — étape Lithium
 
 ### Modifié
