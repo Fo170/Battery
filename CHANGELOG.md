@@ -4,6 +4,23 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.3] — 2026-12-26 — lot (b)
+
+### Modifié
+
+- **Pin `BatteryModels` 2.4.0 → 2.5.0** (sous-module) : **gazage du plomb** et
+  **fin de charge NiMH/NiCd**.
+  - `tech_Pb_gassingThreshold()` / `tech_Pb_gasCurrent()` — loi PVsyst
+    `I_gas = I_ref·exp(Δ·(V_cell − V_gas(T)))` (V_gas25 2,35 V/cell, Δ 11,7 V⁻¹,
+    I_ref 0,45 A calé, tempco −0,005 V/°C/cell) ;
+  - `tech_Pb_chargeEfficiency()` — `η = min(η_base, 1 − I_gas/I)`, **échec
+    fermé** (I_gas non fini ⇒ η = 0) ;
+  - `tech_Pb_hysteresisMaxPerCell()` (0,2 V/cell) /
+    `tech_Pb_hysteresisGammaPerS()` (1/300 s) ;
+  - `tech_NiMh_endOfCharge()` (−ΔV ≤ −5 mV/cell/min ou dT/dt ≥ 1 °C/min) et
+    `tech_NiCd_endOfCharge()` (−10 mV/cell/min).
+- `BATTERY_PIN_BATTERYMODELS` → `"2.5.0"` ; README, `lib_deps.ini`, exemple alignés.
+
 ## [0.1.2] — 2026-12-26
 
 ### Modifié
