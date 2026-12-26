@@ -162,6 +162,15 @@ Ce que fait `update()` — **dans cet ordre, qui est une contrainte** :
 | `remainingLifeYears()` / `daysToEOL()` | années / jours | < 0 = non calculable |
 | `ahIntegrated()` / `ahAvailable()` | Ah | intégré net / restituable au régime courant |
 | `chargeState()` / `learningPhase()` | — | « Float », « Discharge »… / phase Kalman |
+| `chargeStage()` / `chargeStageId()` | — | phase de **charge modélisée** : `BULK`/`ABSORPTION`/`FLOAT` (plomb) ou `CC`/`CV` (lithium) |
+| `thermalRisk()` | 0…1 | marge thermique du lithium (0 à 45 °C → 1 à 80 °C) |
+| `seiRate()` | × | vitesse relative de croissance SEI (1,00 à 25 °C / 50 %) |
+| `endOfCharge()` | — | fin de charge **nickel** (−ΔV / ΔT) |
+| `overcharge()` / `overchargeCurrent()` | — / A | surcharge NiMH au-delà de C/10 |
+| `anchorEmpty()` / `anchorFull()` | — | ancres de SoC **sans OCV** (NiFe, sodium) |
+| `sohFromEsr()` / `esrFactor()` | % / × | SOH par **résistance** (lithium, supercap) |
+| `setGassingModel()` / `isGassingModelOn()` | — | loi de gazage PVsyst (plomb) |
+| `setMeasuredEsr(ohms)` | Ω | déclare l'ESR mesurée (batterie entière) |
 | `model()`, `kalman()`, `coulomb()`, `life()`, `socData()`, `kalmanState()` | — | accès direct aux briques (persistance, réglages) |
 
 ### Vérifier les versions
@@ -260,7 +269,7 @@ No such file or directory` sur `zero`.
 > `floating constant exceeds range of 'double'` (littéraux hors plage, sans
 > effet ici).
 
-## Architecture du modèle physique (v2.4.0 → v2.7.0)
+## Architecture du modèle physique (v2.4.0 → v2.11.0)
 
 Depuis la **v2.4.0**, `BatteryModels` est découpé en deux niveaux :
 
@@ -563,17 +572,42 @@ détail en [« Plateformes »](#plateformes).
 | 2.3.0 | (amont) `R_pol` lissé, polarisation AFFRLS unique |
 | 2.0.0 | (amont) fractionnement en 18 modules, `switch` nominatif |
 
+### Étapes par technologie — état
+
+| Étape | BatteryModels | Battery | État |
+|---|---|---|---|
+| **a** — découpage par technologie | 2.4.0 | 0.1.2 | ✅ fait |
+| **b** — gazage plomb + −ΔV NiMH/NiCd | 2.5.0 | 0.1.3 | ✅ fait |
+| **c** — LiFePO4, Li-ion, NiFe/sodium, supercap | 2.6.0 | 0.1.4 | ✅ fait |
+| **Plomb** — charge 3 phases, PSoC, corrosion + **gazage branché** | 2.7.0 | 0.1.6 | ✅ fait |
+| **Lithium** — SEI par chimie, SOH par ESR, u_ancre LFP + **3 briques branchées** | 2.8.0 | 0.1.7 | ✅ fait |
+| **Nickel** — surcharge NiMH, effet mémoire NiCd + **endOfCharge/overcharge branchés** | 2.9.0 | 0.1.8 | ✅ fait |
+| **NiFe / Sodium** — ancres de SoC sans OCV + **anchorEmpty/anchorFull branchés** | 2.10.0 | 0.1.9 | ✅ fait |
+| **Supercondensateur** — énergie Wh, SOH par ESR, EOL + **sohFromEsr branché** | 2.11.0 | 0.1.10 | ✅ fait |
+| **LTO** | — | — | ⬜ à faire (peu de manque : vivier de cycles) |
+| **Alkaline** | — | — | ⬜ à faire (primaire, hors périmètre) |
+
 ### Reste à faire
 
-1. **Brancher** les briques v2.5.0/v2.6.0 dans le filtre et la façade
-   (gazage ⇒ η, `u_ancre` ⇒ `SegmentValidator`, SEI ⇒ calendaire).
-2. **Arbitre à 3 sources** : `SourceMask::OCV`, `RELAX` et `ENERGY` sont
+1. **Arbitre à 3 sources** : `SourceMask::OCV`, `RELAX` et `ENERGY` sont
    déclarés dans `BatteryFusion` mais **aucun producteur** — avec 2 estimations
-   la MAD ne rejette rien (moyenne pondérée, pas arbitrage).
-3. **Aucun test unitaire** : la compilation est la seule non-régression
-   (les harness natifs des lots b/c sont hors dépôt, à pérenniser).
-4. Correctifs **CoulombsAh 3.1.1** (`platforms` + `printDebug`) pour débloquer
-   les cibles autres qu'ESP8266 en `lib_compat_mode = strict`.
+   la MAD ne rejette rien (moyenne pondérée, pas arbitrage). `tech_Supercap_energyWh()`
+   (v2.11.0) est le premier pas vers le producteur `ENERGY`.
+2. **Brancher le reste** : `u_ancre` ⇒ `SegmentValidator`
+   (`tech_*_ocvAnchorUncertaintyPct`, `tech_LiFePO4_plateauConfidence`),
+   `techSeiRate` ⇒ vieillissement calendaire de `BatteryLifePredictor`
+   (aujourd'hui T seule), `tech_LiIon_sohFromEsr`/`tech_Supercap_isEol` ⇒ SOH
+   publié, `tech_Pb_psocFactor`/`tech_Pb_corrosionRate` ⇒ usure.
+3. **Étapes LTO et Alkaline** (peu de manque : voir le tableau ci-dessus).
+4. **Aucun test unitaire** : la compilation est la seule non-régression.
+   Les harness natifs des étapes (`cmp*.cpp`, hors dépôt) sont à pérenniser
+   dans `test/`.
+5. **Hystérésis 2 états** (Plett) et **modèle thermique interne** (nœud
+   batterie) : les deux seuls manques structurels restants du modèle physique.
+
+> ✅ **Fait depuis** : les correctifs **CoulombsAh 3.1.1** (`platforms` +
+> `printDebug`) et **BatteryLifePredictor 1.5.1** (`atmelsam`) — les 7 cibles
+> compilent en `lib_compat_mode = strict` (v0.1.5).
 
 ## Licence
 
