@@ -1,6 +1,6 @@
 /**
  * @file Battery.h
- * @brief Battery v0.1.8 — façade unifiée « tout type de batterie ».
+ * @brief Battery v0.1.9 — façade unifiée « tout type de batterie ».
  * @author FOURNET Olivier (olivier.fournet@free.fr)
  * @license GPL-3.0-only
  *
@@ -12,7 +12,7 @@
  * qui les câble. Aucun algorithme n'est réimplémenté ici :
  *
  *     CoulombsAh           3.1.1  intégrateur PUR (compte, ne modélise rien)
- *     BatteryModels        2.9.0  modèle physique, 20 technologies
+ *     BatteryModels        2.10.0  modèle physique, 20 technologies
  *     BatteryKalman        2.4.1  SoC fusionné + capacité apprise (EKF 2D)
  *     BatteryLifePredictor 1.5.1  usure, SOH, fin de vie
  *     BatteryFusion        1.1.0  arbitrage d'estimations (médiane + MAD)
@@ -83,14 +83,14 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.8"
+#define __BATTERY_H_VERSION__ "0.1.9"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
 // versions du README.md et dans le CHANGELOG.md — ensemble, avec le gitlink
 // du sous-module correspondant.
 #define BATTERY_PIN_COULOMBSAH           "3.1.1"
-#define BATTERY_PIN_BATTERYMODELS        "2.9.0"
+#define BATTERY_PIN_BATTERYMODELS        "2.10.0"
 #define BATTERY_PIN_BATTERYKALMAN        "2.4.1"
 #define BATTERY_PIN_BATTERYLIFEPREDICTOR "1.5.1"
 #define BATTERY_PIN_BATTERYFUSION        "1.1.0"
@@ -283,7 +283,7 @@ public:
         if (!isfinite(dt_s) || dt_s <= 0.0f) return false;
 
         // 1. Intégration — η porte sur le COURANT, jamais sur dt.
-        //    v0.1.8 : sur un PLOMB, `setGassingModel(true)` remplace l'η de
+        //    v0.1.9 : sur un PLOMB, `setGassingModel(true)` remplace l'η de
         //    charge constant par la loi PVsyst (`tech_Pb_chargeEfficiency`) :
         //    au-delà du seuil de dégagement, une part du courant part en gaz et
         //    ne charge pas. Sans cela, η = 0,90 sur-comptait la charge.
@@ -334,12 +334,13 @@ public:
         // 4. Arbitrage des deux estimations de capacité.
         _fusion = resolveCapacity();
 
-        // 5. Phase de charge modélisée + température courante (v0.1.8).
+        // 5. Phase de charge modélisée + température courante (v0.1.9).
         _stage = computeChargeStage(voltage, current);
         _tLast = temperature;
         _iLast = current;
+        _vLast = voltage;
 
-        // 6. Fin de charge NICKEL par −ΔV / ΔT (v0.1.8).
+        // 6. Fin de charge NICKEL par −ΔV / ΔT (v0.1.9).
         //    Le signal est une PENTE : elle demande deux échantillons.
         //    dV/dt en mV/cellule/min, dT/dt en °C/min.
         _eoc = false;
@@ -407,7 +408,7 @@ public:
     bool isGassingModelOn() const { return _gasEnabled; }
 
     // ------------------------------------------------------------
-    // Phase de charge, marge thermique, vieillissement SEI (v0.1.8)
+    // Phase de charge, marge thermique, vieillissement SEI (v0.1.9)
     // ------------------------------------------------------------
     /** Phases de charge publiées par la façade (les codes diffèrent selon la
      *  technologie : `tech_Pb_chargeStage` vs `tech_LiIon_cccvPhase`). */
@@ -490,6 +491,41 @@ public:
         return techIsNickel(_model.getTechnology())
              ? tech_NiMh_overchargeCurrent(_iLast, _model.getNominalCapacity())
              : 0.0f;
+    }
+
+    /**
+     * @brief Ancre de SoC **BASSE** (coupure atteinte en décharge) — v0.1.9.
+     *
+     * NiFe et sodium seulement : leur OCV est déclarée inexploitable, les
+     * segments ancrés sur l'OCV sont désactivés, donc le SoC n'a plus d'ancre.
+     * La coupure (`getMinVoltage()`) en est une — elle ne dépend pas de l'OCV.
+     *
+     * @return true si la batterie est EN DÉCHARGE à sa tension de coupure.
+     *         À l'appelant d'enchaîner `kalman().syncToEmpty()`.
+     *
+     * ⚠️ `false` pour toute technologie dont l'OCV est fiable : elle a une
+     *    bien meilleure ancre (l'OCV elle-même).
+     */
+    bool anchorEmpty() const {
+        const float cells = (float)_model.getCellCount();
+        if (cells <= 0.0f) return false;
+        return techEmptyAnchor(_model.getTechnology(), _vLast / cells, _iLast,
+                               _model.getMinVoltage() / cells);
+    }
+
+    /**
+     * @brief Ancre de SoC **HAUTE** (fin de charge) — v0.1.9, NiFe/sodium.
+     *
+     * @return true si EN CHARGE, à `getMaxVoltage()`, courant de queue atteint
+     *         (`BATTERY_CCCV_TAIL_PCT` × capacité). À l'appelant d'enchaîner
+     *         `kalman().syncToFull()`.
+     */
+    bool anchorFull() const {
+        const float cells = (float)_model.getCellCount();
+        if (cells <= 0.0f) return false;
+        return techFullAnchor(_model.getTechnology(), _vLast / cells, _iLast,
+                              _model.getMaxVoltage() / cells,
+                              BATTERY_CCCV_TAIL_PCT * _model.getNominalCapacity());
     }
 
     /**
@@ -628,15 +664,16 @@ private:
 
     float        _etaCharge    = BATTERY_ETA_CHARGE;
     float        _etaDischarge = BATTERY_ETA_DISCHARGE;
-    uint8_t      _stage        = STAGE_NONE;   // phase de charge (v0.1.8)
+    uint8_t      _stage        = STAGE_NONE;   // phase de charge (v0.1.9)
     float        _tLast        = 25.0f;        // dernière température vue
-    float        _iLast        = 0.0f;         // dernier courant vu (v0.1.8)
-    bool         _eoc          = false;        // fin de charge nickel (v0.1.8)
+    float        _iLast        = 0.0f;         // dernier courant vu (v0.1.9)
+    float        _vLast        = 0.0f;         // dernière tension vue (v0.1.9)
+    bool         _eoc          = false;        // fin de charge nickel (v0.1.9)
     float        _vPrev        = 0.0f;         // échantillon précédent (pente)
     float        _tPrev        = 0.0f;
     bool         _havePrev     = false;
 
-    // Gazage (plomb) — v0.1.8. Désactivé par défaut : le comportement de
+    // Gazage (plomb) — v0.1.9. Désactivé par défaut : le comportement de
     // `update()` reste alors exactement celui d'avant.
     bool  _gasEnabled = false;
     float _gasIref    = 0.45f;    // A    — courant de dégagement au seuil
@@ -668,7 +705,7 @@ private:
     }
 
     /**
-     * @brief Phase de charge modélisée (v0.1.8).
+     * @brief Phase de charge modélisée (v0.1.9).
      *
      * Plomb : `tech_Pb_chargeStage()` avec les seuils de la TECHNOLOGIE
      * (`getFloatVoltage()` / `getAbsorptionVoltage()` du modèle, ramenés par

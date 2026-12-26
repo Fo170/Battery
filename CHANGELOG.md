@@ -4,6 +4,28 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.9] — 2026-12-26 — étape NiFe/Sodium
+
+### Modifié
+
+- **Pin `BatteryModels` 2.9.0 → 2.10.0** (sous-module) : **étape NiFe/Sodium** —
+  ancres de SoC **sans OCV** (`tech_NiFe_emptyAnchor`/`_fullAnchor`,
+  `tech_Sodium_emptyAnchor`/`_fullAnchor`), appoint d'électrolyte NiFe,
+  `techEmptyAnchor()` / `techFullAnchor()`.
+
+### Ajouté — la façade branche les ancres de repli
+
+- **`anchorEmpty()`** → true si la batterie est **en décharge à sa tension de
+  coupure** (`getMinVoltage()`). À l'appelant d'enchaîner `kalman().syncToEmpty()`.
+- **`anchorFull()`** → true si **en charge à `getMaxVoltage()`** avec le courant
+  de queue atteint (`BATTERY_CCCV_TAIL_PCT` × C) → `kalman().syncToFull()`.
+- **NiFe et sodium seulement** : pour une technologie dont l'OCV est fiable,
+  ces accesseurs renvoient toujours `false` — elle a une bien meilleure ancre.
+
+Pourquoi : `isOcvReliable() = false` désactive les segments OCV, donc `C_hat` ne
+s'apprend pas **et le SoC n'a plus d'ancre**. La coupure et la fin de charge
+n'en dépendent pas.
+
 ## [0.1.8] — 2026-12-26 — étape Nickel
 
 ### Modifié

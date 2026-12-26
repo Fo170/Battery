@@ -1,5 +1,5 @@
 /*
- * BasicBattery — exemple minimal de la librairie Battery (v0.1.8)
+ * BasicBattery — exemple minimal de la librairie Battery (v0.1.9)
  *
  * Câble les cinq librairies agrégées et affiche, une fois par seconde :
  *   SoC fusionné, SoC coulomb, capacité retenue, SOH, état de charge.
