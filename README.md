@@ -267,20 +267,53 @@ déjà la liste complète.
 > `floating constant exceeds range of 'double'` (littéraux hors plage, sans
 > effet ici).
 
+## Architecture du modèle physique (v2.4.0 → v2.6.0)
+
+Depuis la **v2.4.0**, `BatteryModels` est découpé en deux niveaux :
+
+| Fichier | Contenu |
+|---|---|
+| `src/BatteryModelsCore.h` | enums, macros PROGMEM, `OcvPoly`, `DetectionConfig`, `KalmanTuning`, `TechParams` + **socle OCV partagé** : `battReadTableFloat`, `ocvTableInterp`, `ocvTableInterpInverse`, `ocvSocFromPoly`, `ocvFromSocPoly` |
+| `src/tech/<Famille>.h` | tables OCV + `TECH_PARAMS_<TECH>` **et le comportement de la technologie** (`tech_<X>_*`) |
+| `src/tech/TechRegistry.h` | `techParamsCopy()` **et l'aiguillage** : `techNominalVoltagePerCell`, `techUsesPoly`, `techOcvToSoc`, `techSocToOcv`, `techPeukertIref`, `techOcvReliable`, `techAutoDetect` |
+| `src/BatteryModelPhy.h` | **modèle physique COMMUN** — plus aucun `switch (tech)` : Thévenin, 2ᵉ RC, hystérésis, gassing, Peukert, thermique, `detectChargeState`, `correctVoltageToOCV` |
+
+Le fichier s'appelait `BatteryModel.h` jusqu'à la v2.3.0 ; il a été renommé
+**`BatteryModelPhy.h`** en v2.4.0 (les includes de `BatteryModels.h` et de
+`SocEkf.h` suivent). **Aucune formule n'a changé** : la sortie est identique au
+bit près à la v2.3.0 pour les 20 technologies.
+
+### Fonctions ajoutées par technologie
+
+| Lot | Fichier | Fonctions |
+|---|---|---|
+| **a** (v2.4.0) | tous les `tech/*.h` | `_nominalVoltagePerCell`, `_ocvToSoc`, `_socToOcv`, `_peukertIref`, `_ocvReliable`, `_autoDetectMatch` / `_autoDetectPick` — extraites des `switch (tech)` de `BatteryModel.h` |
+| **b** (v2.5.0) | `tech/Pb.h` | `tech_Pb_gassingThreshold(T)`, `tech_Pb_gasCurrent(V,T)`, `tech_Pb_chargeEfficiency(I,V,T,η_base)`, `tech_Pb_hysteresisMaxPerCell()`, `tech_Pb_hysteresisGammaPerS()` |
+| **b** | `tech/NiMh.h`, `tech/NiCd.h` | `tech_NiMh_endOfCharge(dVdt, dTdt)`, `tech_NiCd_endOfCharge(dVdt, dTdt)` |
+| **c** (v2.6.0) | `tech/LiFePO4.h` | `tech_LiFePO4_plateauConfidence(V)`, `tech_LiFePO4_platingRisk(T, I)` |
+| **c** | `tech/LiIon.h` | `tech_LiIon_thermalRunawayRisk(T)`, `tech_LiIon_cccvPhase(V, I, v_abs, i_tail)`, `tech_LiIon_seiRate(T, SoC)` |
+| **c** | `tech/NiFe.h`, `tech/Sodium.h` | `tech_NiFe_ocvAnchorUncertaintyPct()` (15), `tech_Sodium_ocvAnchorUncertaintyPct()` (10) |
+| **c** | `tech/Supercap.h` | `tech_Supercap_selfDischargePctPerDay(T)`, `tech_Supercap_esrAgingFactor(T, cycles)` |
+
+⚠️ Ce sont des **briques de décision** : elles *disent* (seuils, confiances,
+facteurs) mais ne sont **pas encore branchées** dans `BatteryKalman` ni dans la
+façade. Exemple : `tech_Pb_chargeEfficiency()` ne remplace pas
+`Battery::setEfficiency()` tant que l'appelant ne l'utilise pas.
+
 ## Algorithmes par technologie — ce qui existe, ce qui manque
 
 ### Couverture actuelle, technologie par technologie
 
 | Techno (`TECH_*`) | OCV | Électrique | Thermique | Vieillissement | Spécifique | Ce qui MANQUE |
 |---|---|---|---|---|---|---|
-| **Plomb** : `FLOODED` `AGM` `GEL` `PBC` | polynôme quadratique (`OcvPoly`) | Thévenin 1 RC + 2ᵉ RC + hystérésis 1 état + **gassing** | Arrhenius (`E_a_R`≈3200), `tau_pol` thermique | Miner + rainflow + **sulfatation** + égalisation (BLP) | Peukert (k≈1,10 AGM / 1,20 Gel), `I_ref = C/20` | hystérésis **2 états** (Plett), charge 3 phases (BULK/ABS/FLOAT) *modélisée* (elle est seulement *détectée*), loi de gazage PVsyst dans la lib (elle vit dans le projet Coulomètre), corrosion/PSOC, température interne |
-| **LiFePO4** | table 7 pts | idem sans gassing | Arrhenius | Miner + rainflow | Peukert k≈1,05 | **plateau plat** : l'ancre OCV est peu discriminante → pas d'algo dédié ; lithium plating ; calendaire dépendant du **SoC** |
-| **Li-ion** : `LION` `LIPO` `NMC` `NCA` `LMNO` `LCO` | table 9 pts | idem | Arrhenius | Miner + rainflow | — | croissance SEI, calendaire/SoC, sécurité thermique (emballement), charge CC-CV modélisée |
+| **Plomb** : `FLOODED` `AGM` `GEL` `PBC` | polynôme quadratique (`OcvPoly`) | Thévenin 1 RC + 2ᵉ RC + hystérésis 1 état + **gassing** ✅ loi PVsyst (v2.5.0) | Arrhenius (`E_a_R`≈3200), `tau_pol` thermique | Miner + rainflow + **sulfatation** + égalisation (BLP) | Peukert (k≈1,10 AGM / 1,20 Gel), `I_ref = C/20`, η de charge corrigé du gazage (v2.5.0) | hystérésis **2 états** (Plett), charge 3 phases (BULK/ABS/FLOAT) *modélisée* (elle est seulement *détectée*), corrosion/PSOC, température interne |
+| **LiFePO4** | table 7 pts | idem sans gassing | Arrhenius | Miner + rainflow | Peukert k≈1,05, **confiance de plateau** (v2.6.0), **plating** (v2.6.0) | calendaire dépendant du **SoC** (la vitesse SEI est Li-ion), ancre alternative sur plateau |
+| **Li-ion** : `LION` `LIPO` `NMC` `NCA` `LMNO` `LCO` | table 9 pts | idem | Arrhenius | Miner + rainflow + **SEI f(SoC)** (v2.6.0) | **marge thermique** (v2.6.0), **phases CC-CV** (v2.6.0) | rien de structurel — reste à **brancher** ces fonctions dans le filtre |
 | **`LTO`** | table 9 pts | idem | Arrhenius | Miner + rainflow | — | rien de spécifique (vivier de cycles très élevé, paramètres génériques) |
-| **NiMH / NiCd / NiZn** | **polynôme** (peu fiable) | idem | Arrhenius | Miner | Peukert | **fin de charge par −ΔV/ΔT** (méthode standard NiMH/NiCd), effet mémoire (NiCd), surcharge |
-| **`NIFE`** | polynôme **non fiable** (`isOcvReliable()=false`, segments OCV désactivés) | idem | Arrhenius | Miner | `I_ref = C/20` | ancre de SoC **alternative** (l'OCV est inexploitable), appoint d'électrolyte |
-| **`SODIUM`** | table 9 pts mais `isOcvReliable()=false` | idem | Arrhenius | Miner | — | même remarque que NiFe |
-| **`SUPERCAP`** (EDLC) | SoC **par énergie** `(V²−V_min²)/(V_max²−V_min²)` | ESR seule (pas de RC) | — | — | Peukert neutralisé | autodécharge, vieillissement par **ESR**, tension max/cellule |
+| **NiMH / NiCd / NiZn** | **polynôme** (peu fiable) | idem | Arrhenius | Miner | Peukert, **fin de charge −ΔV/ΔT** (v2.5.0) | effet mémoire (NiCd), comptage de surcharge |
+| **`NIFE`** | polynôme **non fiable** (`isOcvReliable()=false`, segments OCV désactivés) | idem | Arrhenius | Miner | `I_ref = C/20`, **incertitude d'ancre OCV = 15 pts** (v2.6.0) | ancre de SoC **alternative** (l'OCV est inexploitable), appoint d'électrolyte |
+| **`SODIUM`** | table 9 pts mais `isOcvReliable()=false` | idem | Arrhenius | Miner | **incertitude d'ancre OCV = 10 pts** (v2.6.0) | même remarque que NiFe |
+| **`SUPERCAP`** (EDLC) | SoC **par énergie** `(V²−V_min²)/(V_max²−V_min²)` | ESR seule (pas de RC) | — | **autodécharge** (v2.6.0), **vieillissement ESR** (v2.6.0) | Peukert neutralisé | tension max/cellule par variante |
 | **`ALKALINE`** | polynôme | idem | — | — | `is_rechargeable = false` | rien (primaire, hors périmètre) |
 
 ### Algorithmes : présents / absents
@@ -288,7 +321,7 @@ déjà la liste complète.
 | Famille | État | Où |
 |---|---|---|
 | OCV table + interpolation | ✅ | `BatteryModels` (9 technos) |
-| OCV polynôme / cubique (override) | ✅ | `BatteryModel::soc_from_ocv_poly`, `setOcvPolynomial` |
+| OCV polynôme / cubique (override) | ✅ | `ocvSocFromPoly` (libre), `BatteryModel::setOcvPolynomial` |
 | Thévenin 1 RC, 2ᵉ branche RC | ✅ | `correctVoltageToOCV` |
 | Hystérésis | ⚠️ 1 état seulement (réglage plomb exposé) | `setHysteresis`, `tech_Pb_hysteresisMaxPerCell/GammaPerS` |
 | Gassing (loi) | ✅ **v2.6.0** — PVsyst `I_gas = I_ref·exp(Δ·(V−V_gas(T)))` | `tech_Pb_gassingThreshold`, `tech_Pb_gasCurrent`, `tech_Pb_chargeEfficiency` |
@@ -481,6 +514,38 @@ allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
 
 « 2 correctifs » = `platforms` + `Serial.printf` dans **CoulombsAh** (→ v3.1.1) —
 détail en [« Plateformes »](#plateformes).
+
+## Évolutions
+
+| Version | Date | Contenu |
+|---|---|---|
+| **0.1.4** | 2026-12-26 | **Lot (c)** — pin BatteryModels **2.6.0** : LiFePO4 (confiance de plateau, plating), Li-ion (marge thermique, CC-CV, SEI fonction du SoC), NiFe/sodium (incertitude d'ancre OCV), supercondensateur (autodécharge, ESR) |
+| **0.1.3** | 2026-12-26 | **Lot (b)** — pin BatteryModels **2.5.0** : gazage du plomb (loi PVsyst + η de charge corrigé), fin de charge NiMH/NiCd par −ΔV/ΔT |
+| **0.1.2** | 2026-12-26 | **Lot (a)** — pin BatteryModels **2.4.0** : `BatteryModel.h` → **`BatteryModelPhy.h`**, découpage du comportement par technologie dans `tech/*.h`, socle OCV en fonctions libres. Non-régression prouvée (diff vide sur les 20 technos) |
+| **0.1.1** | 2026-12-26 | **Chasse aux bugs** — 17 findings (1 critique, 5 majeurs, 11 mineurs) + 5 de la revue finale : unité `rInt_mOhm` (mΩ/cellule), `setMeasuredCapacity()` (usure validée avant `C_hat`), `Battery` non copiable, rattrapage des trous d'échantillonnage, `begin()` idempotent, confiances d'arbitrage dérivées, prior remis à 0, `update()` → `bool`, URLs `.git@tag` |
+| **0.1.0** | 2026-12-26 | Création : workspace à 5 sous-modules épinglés + façade `src/Battery.h` + exemple + harnais PlatformIO. Plateformes mesurées (ESP8266 tel quel ; ESP32/RP2040/RP2350/AVR/STM32/SAMD21/Teensy après 2 correctifs CoulombsAh) |
+
+### Évolutions côté librairies filles (dépôt `BatteryModels`)
+
+| Version | Contenu |
+|---|---|
+| **2.6.0** | lot (c) — 7 fonctions de décision (LiFePO4, Li-ion, NiFe/sodium, supercap) |
+| **2.5.0** | lot (b) — gazage plomb (PVsyst) + `-ΔV` NiMH/NiCd |
+| **2.4.0** | lot (a) — `BatteryModelPhy.h` + comportement par technologie dans `tech/*.h` |
+| 2.3.0 | (amont) `R_pol` lissé, polarisation AFFRLS unique |
+| 2.0.0 | (amont) fractionnement en 18 modules, `switch` nominatif |
+
+### Reste à faire
+
+1. **Brancher** les briques v2.5.0/v2.6.0 dans le filtre et la façade
+   (gazage ⇒ η, `u_ancre` ⇒ `SegmentValidator`, SEI ⇒ calendaire).
+2. **Arbitre à 3 sources** : `SourceMask::OCV`, `RELAX` et `ENERGY` sont
+   déclarés dans `BatteryFusion` mais **aucun producteur** — avec 2 estimations
+   la MAD ne rejette rien (moyenne pondérée, pas arbitrage).
+3. **Aucun test unitaire** : la compilation est la seule non-régression
+   (les harness natifs des lots b/c sont hors dépôt, à pérenniser).
+4. Correctifs **CoulombsAh 3.1.1** (`platforms` + `printDebug`) pour débloquer
+   les cibles autres qu'ESP8266 en `lib_compat_mode = strict`.
 
 ## Licence
 
