@@ -4,6 +4,52 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.1] — 2026-12-26
+
+Correctifs de la chasse aux bugs (17 findings : 1 critique, 5 majeurs,
+11 mineurs — détail dans « Chasse aux bugs » plus bas).
+
+### Corrigé
+
+- **critique** — `rInt_mOhm` est en **mΩ PAR CELLULE** (unité de
+  `BatteryModel::R25_mOhm`), pas « mΩ batterie » : la documentation disait le
+  contraire et l'exemple passait 5 mΩ pour 6 cellules → résistance 6× trop
+  grande, OCV sur-corrigé sous courant. L'exemple passe désormais `0.0f`
+  (défaut de la technologie).
+- `setMeasuredCapacity()` : l'usure est validée **avant** de toucher `C_hat`,
+  `wearInit` est borné dans [0;1] et le booléen de `setWearInit()` est propagé
+  (il était ignoré → `true` renvoyé avec un prior périmé que la garde croisée
+  rejetait ensuite). Refusé avant `begin()`.
+- `Battery` n'est **plus copiable** (`copy ctor` + `operator=` supprimés) :
+  `_kalman`/`_life` gardent des pointeurs vers des membres de l'instance, une
+  copie implicite pilotait les membres de l'original.
+- `update()` découpe l'appel au prédicteur de vie en tranches ≤ 1 h
+  (`BATTERY_LIFE_CHUNK_S`, max `BATTERY_LIFE_MAX_CHUNKS` = 24) : un `dt_s`
+  supérieur à 3600 s gelait usure, cycles et SOH **sans aucun signe**
+  (`BatteryLifePredictor::update()` ignore `dt_hours > 1`).
+- `begin()` est idempotent (`_begun`) et `update()` refuse avant `begin()` :
+  un second `begin()` effaçait l'usure (`resetState`), et un `update()` avant
+  `begin()` injectait tout le compteur restauré dans le SoC (`last_Uc = 0`).
+- Confiances d'arbitrage : `BATTERY_CONF_LEARNED` (0,80) / `BATTERY_CONF_WEAR`
+  (0,55) ne sont plus des constantes en dur — `C_hat` est modulé par
+  `getConfidence()` et par `wasInitFromHypothesis()` (une capacité née d'une
+  hypothèse FLOAT pesait autant qu'une mesurée).
+- `syncCapacityPrior()` remet le prior à **0** quand l'usure devient
+  inexploitable (100 % d'usure) au lieu de laisser une référence périmée.
+
+### Modifié
+
+- `update()` renvoie **`bool`** (`false` = échantillon rejeté : non démarré,
+  valeur non finie, `dt_s ≤ 0`) — un capteur muet est distinguable.
+- `setMeasuredCapacity()` ne rappelle plus `setCapacityPrior()` (`setCapacity()`
+  le pose déjà).
+- Membres `_lastV/_lastI/_lastT` supprimés (écrits, jamais lus — 12 o).
+- Documentation : `capacity()` peut valoir 0 (intégration du SoC sautée),
+  `soh()` = −1 alors que `life().getSOH()` = 100, η = 0 est refusé, borne `≤`.
+- `lib_deps` : URLs en forme `.git@<tag>` (convention Fo170) partout.
+- Exemple : utilise le retour de `update()`, garde `soh()` par `isLifeReady()`,
+  clés de log en `F()`.
+
 ## [0.1.0] — 2026-12-26
 
 ### Ajouté
@@ -97,3 +143,86 @@ jeu de versions des librairies filles et la façade qui les câble.
 - `lib_deps.ini` (racine) : catalogue des six pins (5 briques + Statistiques),
   + Persistance en commentaire. Même forme que `_INCLUDE_/Arduino/lib_deps.ini`
   (pas de section `[env]`, donc à recopier et non à inclure par `extra_configs`).
+
+---
+
+# Chasse aux bugs — vérification (étape 5) — 2026-12-26
+
+Cycle 1 du skill `bug-hunt` (mode AUTO). Périmètre : `src/Battery.h`,
+`examples/BasicBattery/BasicBattery.ino`, `platformio.ini`, `lib_deps.ini`,
+`examples/BasicBattery/platformio.ini`. Analyse de départ : `analyse.md`
+(artefact de travail, non versionné). 17 findings (F1 → F17), tous corrigés.
+
+## Findings
+
+| Id | Sévérité | Origine (fichier:ligne) | Statut | Preuve (correctif + build) |
+|---|---|---|---|---|
+| F1 | majeur | `src/Battery.h:204` ; `BasicBattery.ino:19` | resolved | `src/Battery.h:204-210` : `rInt_mOhm` documenté « mΩ PAR CELLULE » (unité `BatteryModel::R25_mOhm`, 6× sur un 12 V) ; `BasicBattery.ino:18-23` : 4ᵉ argument `0.0f` (défaut techno) + commentaire ; build SUCCESS |
+| F2 | majeur | `src/Battery.h:295-303` | resolved | `src/Battery.h:352-366` : `!_begun` → `false` (`:354`) ; `wearInit` borné par `constrain(wearInit, 0, 1)` (`:360`) ; retour de `setWearInit()` propagé (`:361`) ; `_kalman.setCapacity(ah)` déplacé APRÈS l'usure (`:364`) ; build SUCCESS |
+| F3 | majeur | `src/Battery.h:196-197` | resolved | `src/Battery.h:220-221` : `Battery(const Battery&) = delete;` + `operator=` supprimé (C++11) ; build SUCCESS |
+| F4 | majeur | `src/Battery.h:253-255` | resolved | `src/Battery.h:120-124` : `BATTERY_LIFE_CHUNK_S` 3600 s / `BATTERY_LIFE_MAX_CHUNKS` 24 ; boucle `:295-303` en tranches ≤ 1 h (le prédicteur ignore `dt_hours > 1 h`) ; build SUCCESS |
+| F5 | majeur | `src/Battery.h:213-221`, `:239-241` | resolved | `_begun` (`:464`) ; `begin()` idempotent (`:242-243`) ; `update()` refuse avant `begin()` (`:275`) ; `isBegun()` (`:437`) ; build SUCCESS |
+| F6 | mineur | `src/Battery.h:422-424` | resolved | `src/Battery.h:114-118` : `BATTERY_CONF_LEARNED` 0.80 / `BATTERY_CONF_WEAR` 0.55 ; modulation `:512-516` par `getConfidence()` (`BatteryKalman.h:2095`) et `wasInitFromHypothesis()` (`BatteryKalman.h:2139`) ; build SUCCESS |
+| F7 | majeur | `src/Battery.h:399-402` | resolved | `src/Battery.h:478-484` : `else _kalman.setCapacityPrior(0.0f)` — prior remis à zéro quand l'usure est inexploitable (garde croisée inactive) ; build SUCCESS |
+| F8 | mineur | `src/Battery.h:297-298` | resolved | `src/Battery.h:364` : seul `setCapacity(ah)` subsiste (il pose déjà `_capacityPrior`) ; build SUCCESS |
+| F9 | mineur | `src/Battery.h:261-263` | resolved | `_lastV` / `_lastI` / `_lastT` supprimés : plus aucune occurrence dans `src/Battery.h` ; build SUCCESS |
+| F10 | majeur | `src/Battery.h:239-241` | resolved | `src/Battery.h:274` : `bool update(...)` ; `false` sur rejet (`:275-277`), `true` sinon (`:310`) ; build SUCCESS |
+| F11 | mineur | `src/Battery.h:318` | resolved | `src/Battery.h:378-387` : `capacity()` peut valoir 0 → intégration du SoC sautée (`BatteryKalman.h:1681`) ; build SUCCESS |
+| F12 | mineur | `src/Battery.h:331` | resolved | `src/Battery.h:398-405` : `soh()` = −1 si `!_lifeReady`, à ne pas confondre avec `life().getSOH()` = 100 ; build SUCCESS |
+| F13 | mineur | `src/Battery.h:274-279` | resolved | `src/Battery.h:318-324` : « 0 EXCLU…1 », refus silencieux explicité (`eta == 0` = invalide, pas « tout perdu ») ; build SUCCESS |
+| F14 | mineur | `src/Battery.h:293` vs `:296` | resolved | `src/Battery.h:349` : le contrat annonce `≤ BATTERY_CAPACITY_MIN_AH`, aligné sur le code ; build SUCCESS |
+| F15 | mineur | `BasicBattery.ino:68`, `:74` | resolved | `BasicBattery.ino:71` : `if (!batt.update(...)) return;` ; `:80-81` : `soh()` gardé par `isLifeReady()`, sinon `n/a` ; build SUCCESS |
+| F16 | mineur | `BasicBattery.ino:33-42` | resolved | `BasicBattery.ino:30` : `printKV(const __FlashStringHelper* cle, const char* val)` ; 7 appels via `F()` (`:40-46`) ; build SUCCESS |
+| F17 | mineur | `platformio.ini:43`, `lib_deps.ini:21-26`, `examples/BasicBattery/platformio.ini:32` | resolved | URLs en forme `.git@<tag>` pour les 6 pins (et `Persistance` commentée) ; build SUCCESS |
+
+Note F12 : la référence citée dans le commentaire (`BatteryLifePredictor.h:692`)
+pointe une ligne au-dessus du `return 100.0f` (`:693`) — décalage sans effet.
+
+## Preuves
+
+| Commande | Env | Résultat | RAM | Flash |
+|---|---|---|---|---|
+| `pio run` (racine) | `[env:d1_mini]` ESP8266 | **SUCCESS** (8,73 s) | 32 688 o / 81 920 o (39,9 %) | 305 083 o / 1 044 464 o (29,2 %) |
+| `pio run` (dans `examples/BasicBattery`) | `[env:d1_mini]` ESP8266 | **SUCCESS** (9,15 s) | 32 688 o / 81 920 o (39,9 %) | 305 083 o / 1 044 464 o (29,2 %) |
+
+PlatformIO 6.1.19. Les deux builds compilent le même jeu de sources
+(`src_dir = examples/BasicBattery` à la racine), d'où des chiffres identiques.
+Un seul avertissement, amont et sans effet :
+`BatteryKalman.h:1643: unused variable 'dt_h'`.
+
+Référence avant correctifs (fiche 0.1.0 ci-dessus) : RAM 32 924 o,
+Flash 303 603 o → écart mesuré : RAM −236 o, Flash +1 480 o.
+
+Aucun test unitaire dans le dépôt : la compilation est la seule
+non-régression disponible (AGENTS §3).
+
+## Invariants vérifiés (AGENTS.md §6)
+
+| Invariant | État | Vérification |
+|---|---|---|
+| `Ah_GD` alimenté AVANT `BatteryKalman::update()` | ✅ | `src/Battery.h:283` (`addCoulombs`) puis `:286` (`_kalman.update`) |
+| Ordre de déclaration des membres inchangé | ✅ | `src/Battery.h:452-458` : `_model`, `_coulomb`, `_soc`, `_kalmanState`, `_kalman`, `_life`, `_arbiter` |
+| Aucun membre `_P`, `_C`, `_r`, `_q`, `_x` | ✅ | aucun de ces noms dans `src/Battery.h` |
+| Header-only, C++11, sans allocation dynamique | ✅ | aucun `new` / `malloc` / `String` / `std::vector` ; `= delete` est C++11 |
+| Aucun `Serial.printf` dans l'exemple | ✅ | `BasicBattery.ino` : `Serial.print` / `println` seulement (mention en commentaire `:27`) |
+| Restauration `socData()` / `kalmanState()` / `coulomb()` avant `begin()`, `life().setState()` après | ✅ | documenté `src/Battery.h:230-239` ; `_begun` rend en plus un second `begin()` inoffensif |
+| `setMeasuredCapacity()` = recalage, jamais par échantillon | ✅ | aucun appel dans `update()` (`:274-311`) |
+| Capacité nominale hors arbitrage | ✅ | `resolveCapacity()` `:508-522` : `C_hat` (`COULOMB`) + `C_wear` (`WEAR`) uniquement |
+
+## Reste à faire
+
+1. **`SourceMask::OCV` / `RELAX` / `ENERGY` : aucun producteur.** Les bits
+   existent (`BatteryFusion.h:89`, `:91`, `:92`) mais la façade n'alimente que
+   `COULOMB` et `WEAR` (`src/Battery.h:515`, `:520`). Avec deux estimations, la
+   MAD ne devient discriminante qu'à trois : `capacityFused()` est une moyenne
+   pondérée, pas un arbitrage (aucun rejet d'outlier). Limite de périmètre, à
+   traiter dans un cycle dédié (brancher une source OCV ou un bilan énergétique).
+2. **Aucun test unitaire.** Un comportement faux mais compilable passe
+   inaperçu. Priorité : tests d'invariants (ordre `Ah_GD` → `update`, `_begun`,
+   `update()` avant `begin()`, bornes de `wearInit`, découpage F4) sur un env natif.
+3. **`analyse.md` et `changelog.md` sont des artefacts de travail.**
+   `analyse.md` n'est pas suivi par git. Ce fichier (`CHANGELOG.md` =
+   `changelog.md` sous Windows) est suivi et porte aussi la fiche 0.1.0 :
+   décider avant commit — exclure les artefacts de travail via `.gitignore`, ou
+   ne committer que la partie « Changelog ». Aucun commit ni push à cette étape.
+

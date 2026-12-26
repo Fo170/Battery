@@ -1,6 +1,6 @@
 /**
  * @file Battery.h
- * @brief Battery v0.1.0 — façade unifiée « tout type de batterie ».
+ * @brief Battery v0.1.1 — façade unifiée « tout type de batterie ».
  * @author FOURNET Olivier (olivier.fournet@free.fr)
  * @license GPL-3.0-only
  *
@@ -83,7 +83,7 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.0"
+#define __BATTERY_H_VERSION__ "0.1.1"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
@@ -110,6 +110,18 @@
 #endif
 #ifndef BATTERY_CAPACITY_MIN_AH
 #define BATTERY_CAPACITY_MIN_AH 0.5f  // plancher : en dessous, la valeur est ignorée
+#endif
+#ifndef BATTERY_CONF_LEARNED
+#define BATTERY_CONF_LEARNED 0.80f    // crédibilité a priori de C_hat (apprise)
+#endif
+#ifndef BATTERY_CONF_WEAR
+#define BATTERY_CONF_WEAR 0.55f       // crédibilité a priori de C_wear (usure)
+#endif
+#ifndef BATTERY_LIFE_CHUNK_S
+#define BATTERY_LIFE_CHUNK_S 3600.0f  // pas maximal d'un appel au prédicteur (1 h)
+#endif
+#ifndef BATTERY_LIFE_MAX_CHUNKS
+#define BATTERY_LIFE_MAX_CHUNKS 24    // rattrapage maximal : 24 h de trou
 #endif
 
 // ============================================================
@@ -169,14 +181,17 @@ inline bool batteryVersionsMatch() {
  *
  * Usage minimal :
  * @code
- *   Battery batt(TECH_AGM, 6, 100.0f, 5.0f);   // plomb AGM, 6 cellules, 100 Ah
+ *   // plomb AGM, 6 cellules, 100 Ah, résistance interne = défaut techno (8 mΩ/cellule)
+ *   Battery batt(TECH_AGM, 6, 100.0f, 0.0f);
  *   void setup() { batt.begin(); }
  *   void loop() {
- *       batt.update(tension_V, courant_A, temperature_C, dt_s);
+ *       if (!batt.update(tension_V, courant_A, temperature_C, dt_s)) return;
  *       float soc = batt.soc();          // %
  *       float cap = batt.capacity();     // Ah
  *   }
  * @endcode
+ *
+ * ⚠️ Le 4ᵉ paramètre est en **mΩ PAR CELLULE** (voir le constructeur).
  *
  * ⚠️ `capacityAh == 0` place `BatteryModel` en auto-détection (comportement
  *    de la librairie) ET prive le prédicteur de vie de sa capacité neuve :
@@ -189,12 +204,24 @@ public:
      * @param tech         Technologie (TECH_AGM, TECH_LIFEPO4, … 20 valeurs)
      * @param cells        Cellules en série (6 pour un 12 V au plomb)
      * @param capacityAh   Capacité nominale (Ah) ; 0 = auto-détection, pas de SOH
-     * @param rInt_mOhm    Résistance interne (mΩ batterie) ; 0 = défaut techno
+     * @param rInt_mOhm    Résistance interne en **mΩ PAR CELLULE** — c'est
+     *                     l'unité de `BatteryModel::R25_mOhm` (plomb AGM : 8 mΩ
+     *                     par cellule, soit 48 mΩ pour un 12 V). Passer une
+     *                     valeur « batterie » (ex. 5 mΩ pour 6 cellules) donne
+     *                     une résistance 6× trop grande et un OCV sur-corrigé
+     *                     sous courant. 0 = défaut de la technologie.
      */
     Battery(BatteryTech tech = TECH_AGM, uint8_t cells = 6,
             float capacityAh = 0.0f, float rInt_mOhm = 0.0f)
         : _model(tech, cells, capacityAh, rInt_mOhm),
           _kalman(&_soc, &_kalmanState, &_model, &_coulomb) {}
+
+    // ⚠️ NON COPIABLE : `_kalman` et `_life` gardent des POINTEURS vers `_soc`,
+    //    `_kalmanState`, `_model` et `_coulomb`, membres de CETTE instance. Une
+    //    copie implicite compilerait sans bruit et le clone piloterait les
+    //    membres de l'original. (C++11 : supprime aussi le déplacement.)
+    Battery(const Battery&) = delete;
+    Battery& operator=(const Battery&) = delete;
 
     // ------------------------------------------------------------
     // Initialisation
@@ -209,8 +236,15 @@ public:
      *      `SoC_coulomb` par `SoC_voltage` ;
      *    • APRÈS `begin()` : `life().setState()` — `BatteryLifePredictor::begin()`
      *      appelle `resetState()` et effacerait un état restauré trop tôt.
+     *
+     * ⚠️ IDEMPOTENT PAR GARDE : un second `begin()` retourne immédiatement.
+     *    Sans ce garde-fou il rejouerait `resetState()` sur le prédicteur de
+     *    vie et effacerait usure, cycles, historiques et régression.
      */
     void begin(float initialWearPct = 0.0f) {
+        if (_begun) return;
+        _begun = true;
+
         _kalman.begin();
 
         _capacityNew = _model.getNominalCapacity();
@@ -235,10 +269,15 @@ public:
      * Appeler à cadence fixe (≥ 1 Hz ; 10 Hz conseillé pour la dynamique du
      * modèle). Un `dt_s` faux fausse TOUTES les constantes de temps : le modèle
      * les divise par `dt_s`, l'intégration le multiplie.
+     *
+     * @return false si l'échantillon a été REJETÉ (non démarré, valeur non
+     *         finie, dt_s ≤ 0) — un capteur muet est ainsi distinguable d'un
+     *         échantillon traité.
      */
-    void update(float voltage, float current, float temperature, float dt_s) {
-        if (!isfinite(voltage) || !isfinite(current) || !isfinite(temperature)) return;
-        if (!isfinite(dt_s) || dt_s <= 0.0f) return;
+    bool update(float voltage, float current, float temperature, float dt_s) {
+        if (!_begun) return false;
+        if (!isfinite(voltage) || !isfinite(current) || !isfinite(temperature)) return false;
+        if (!isfinite(dt_s) || dt_s <= 0.0f) return false;
 
         // 1. Intégration — η porte sur le COURANT, jamais sur dt.
         const float eta = (current > 0.0f) ? _etaCharge
@@ -250,17 +289,36 @@ public:
         _kalman.update(voltage, current, temperature, dt_s);
 
         // 3. Prédiction de vie (heures, pas secondes).
+        //    ⚠️ `BatteryLifePredictor::update()` IGNORE `dt_hours > 1 h` (garde
+        //    interne, BatteryLifePredictor.h:296). Un trou d'échantillonnage
+        //    (deep-sleep) gelait donc usure, cycles et SOH SANS aucun signe. On
+        //    découpe en tranches ≤ 1 h, plafonnées à BATTERY_LIFE_MAX_CHUNKS
+        //    (au-delà, le trou n'est pas rattrapé — c'est assumé et borné).
         if (_lifeReady) {
-            _life.update(voltage, current, temperature, dt_s / 3600.0f);
+            // Le pas est borné à 3600 s MÊME si BATTERY_LIFE_CHUNK_S est
+            // surchargé plus haut : au-delà, `dt_hours > 1` et le prédicteur
+            // rejette l'échantillon en silence (le gel reviendrait).
+            const float pas_max = (BATTERY_LIFE_CHUNK_S < 3600.0f) ? BATTERY_LIFE_CHUNK_S
+                                                                   : 3600.0f;
+            float reste_s = dt_s;
+            uint8_t n = 0;
+            while (reste_s > 0.0f && n < BATTERY_LIFE_MAX_CHUNKS) {
+                const float pas = (reste_s > pas_max) ? pas_max : reste_s;
+                _life.update(voltage, current, temperature, pas / 3600.0f);
+                reste_s -= pas;
+                n++;
+            }
+            // ⚠️ Après un rattrapage (plusieurs tranches), `pushSocHistory()` a
+            //    reçu N fois la MÊME tension : l'anneau des SoC est écrasé et
+            //    `life().runRainflow()` n'y trouve plus d'extrema. Le rainflow
+            //    utile est celui du flux temps réel, pas celui d'un rattrapage.
             syncCapacityPrior();
         }
 
         // 4. Arbitrage des deux estimations de capacité.
         _fusion = resolveCapacity();
 
-        _lastV = voltage;
-        _lastI = current;
-        _lastT = temperature;
+        return true;
     }
 
     // ------------------------------------------------------------
@@ -268,8 +326,11 @@ public:
     // ------------------------------------------------------------
     /**
      * @brief Rendement faradique par direction.
-     * @param etaCharge    0…1 en charge (plomb 0,80-0,90 ; Li 0,95-0,99)
-     * @param etaDischarge 0…1 en décharge (1,0 = tel que mesuré)
+     * @param etaCharge    0 EXCLU…1 en charge (plomb 0,80-0,90 ; Li 0,95-0,99)
+     * @param etaDischarge 0 EXCLU…1 en décharge (1,0 = tel que mesuré)
+     *
+     * ⚠️ Une valeur hors ]0 ; 1] est REFUSÉE en silence (la précédente reste
+     *    en vigueur) : `eta == 0` n'est pas « tout perdu », c'est « invalide ».
      */
     void setEfficiency(float etaCharge, float etaDischarge) {
         if (isfinite(etaCharge) && etaCharge > 0.0f && etaCharge <= 1.0f)
@@ -281,26 +342,42 @@ public:
     /**
      * @brief Déclare une capacité MESURÉE (décharge contrôlée).
      *
-     * Trois effets, dans cet ordre (cf. BatteryKalman 2.4.1) :
-     *   1. `setCapacity()` — impose `C_hat` et resserre `P[0][0]` ;
-     *   2. `setCapacityPrior()` — cohérence immédiate de la garde croisée ;
-     *   3. `setWearInit()` — l'usure est recalée SANS recompter calendaire ni
-     *      cycles (sinon le SOH oscille).
+     * Trois effets (cf. BatteryKalman 2.4.1) :
+     *   1. `setWearInit()` — l'usure est recalée SANS recompter calendaire ni
+     *      cycles (sinon le SOH oscille) ;
+     *   2. `setCapacity()` — impose `C_hat`, resserre `P[0][0]` **et** pose
+     *      `_capacityPrior` (le `setCapacityPrior()` explicite était redondant) ;
+     *   3. l'appelant republie le prior au cycle suivant (`syncCapacityPrior`).
      *
      * ⚠️ C'est un RECALAGE, pas une régulation : ne pas appeler à chaque
      *    échantillon.
      *
-     * @return false si la valeur est refusée (< BATTERY_CAPACITY_MIN_AH)
+     * ⚠️ ORDRE : l'usure est validée AVANT de toucher `C_hat`. Sinon un refus
+     *    de `setWearInit()` laissait `C_hat` imposé et un prior périmé, que la
+     *    garde croisée rejette ensuite (écart > 40 %) — le recalage était perdu
+     *    tout en retournant `true`.
+     *
+     * @return false si la valeur est refusée (≤ BATTERY_CAPACITY_MIN_AH, non
+     *         finie, avant `begin()`, ou si le recalage d'usure échoue)
      */
     bool setMeasuredCapacity(float ah) {
         if (!isfinite(ah) || ah <= BATTERY_CAPACITY_MIN_AH) return false;
-        _kalman.setCapacity(ah);
-        _kalman.setCapacityPrior(ah);
+        if (!_begun) return false;
+
         if (_lifeReady) {
             float wearInit = (1.0f - ah / _capacityNew)
                            - _life.wearCalendar() - _life.wearCycle();
-            _life.setWearInit(wearInit);
+            if (!isfinite(wearInit)) return false;
+            // ⚠️ Un `ah` SUPÉRIEUR à la capacité neuve donnerait une usure
+            //    initiale négative : la ramener à 0 en silence laissait
+            //    `capacityWear() != ah`, donc un prior qui rejette le `C_hat`
+            //    mesuré (le symptôme même du correctif F2). On refuse.
+            if (wearInit < 0.0f) return false;
+            wearInit = constrain(wearInit, 0.0f, 1.0f);
+            if (!_life.setWearInit(wearInit)) return false;
         }
+
+        _kalman.setCapacity(ah);
         return true;
     }
 
@@ -314,7 +391,14 @@ public:
     /** @return SoC déduit de l'OCV corrigé (%) */
     float socVoltage() { return _kalman.getSoCVoltage(); }
 
-    /** @return Capacité réellement utilisée pour intégrer le SoC (Ah) */
+    /**
+     * @return Capacité réellement utilisée pour intégrer le SoC (Ah)
+     *
+     * ⚠️ Peut valoir **0** avant le premier apprentissage (aucune capacité
+     *    connue, ni apprise, ni usure, ni nominale) : `BatteryKalman` saute
+     *    alors l'intégration du courant (`BatteryKalman.h:1681`), donc le SoC
+     *    coulomb ne bouge plus — en silence. Vérifier `capacity() > 0`.
+     */
     float capacity() { return _kalman.getEffectiveCapacity(); }
     /** @return Capacité apprise par segments `C_hat` (Ah) ; 0 = pas encore apprise */
     float capacityLearned() { return _kalman.getKalmanC(); }
@@ -327,7 +411,14 @@ public:
     /** @return L'arbitre a-t-il pu conclure ? */
     bool capacityFusedValid() const { return _fusion.valid; }
 
-    /** @return État de santé (%) = capacité courante / capacité neuve */
+    /**
+     * @return État de santé (%) = capacité courante / capacité neuve ;
+     *         **−1** si le prédicteur de vie est inactif (`isLifeReady() == false`)
+     *
+     * ⚠️ À ne pas confondre avec `life().getSOH()` qui, dans ce même cas,
+     *    retourne **100** (`BatteryLifePredictor.h:692`) — une valeur qui se
+     *    lirait « batterie neuve ». La façade renvoie −1 précisément pour ça.
+     */
     float soh() const { return _lifeReady ? _life.getSOH() : -1.0f; }
     /** @return Usure totale (0…1) = initiale + calendaire + cycles */
     float wear() const { return _lifeReady ? _life.wearTotal() : -1.0f; }
@@ -358,6 +449,9 @@ public:
     /** @return Le prédicteur de vie est-il actif (capacité neuve connue) ? */
     bool isLifeReady() const { return _lifeReady; }
 
+    /** @return `begin()` a-t-il été appelé ? (`update()` refuse avant) */
+    bool isBegun() const { return _begun; }
+
     // ------------------------------------------------------------
     // Accès aux briques (persistance, réglages avancés, diagnostic)
     // ------------------------------------------------------------
@@ -383,11 +477,8 @@ private:
     float        _etaDischarge = BATTERY_ETA_DISCHARGE;
     float        _capacityNew  = 0.0f;
     bool         _lifeReady    = false;
+    bool         _begun        = false;
     FusionResult _fusion;
-
-    float _lastV = 0.0f;
-    float _lastI = 0.0f;
-    float _lastT = 25.0f;
 
     /**
      * @brief Publie la capacité d'usure comme référence INDÉPENDANTE.
@@ -395,11 +486,17 @@ private:
      * `BatteryKalman` s'en sert pour sa garde croisée : au-delà de 40 % d'écart
      * avec `C_hat`, c'est l'usure qui fait foi. Sans cette alimentation, un
      * `C_hat` périmé masque indéfiniment la capacité réelle.
+     *
+     * ⚠️ Quand l'usure devient inexploitable (≤ BATTERY_CAPACITY_MIN_AH, ex.
+     *    100 % d'usure), le prior est REMIS À ZÉRO : 0 = garde inactive. Le
+     *    laisser à sa dernière valeur publiait une référence périmée.
      */
     void syncCapacityPrior() {
         const float cWear = _life.getCapacityCurrent();
         if (isfinite(cWear) && cWear > BATTERY_CAPACITY_MIN_AH)
             _kalman.setCapacityPrior(cWear);
+        else
+            _kalman.setCapacityPrior(0.0f);
     }
 
     /**
@@ -410,18 +507,34 @@ private:
      * sources indépendantes ⇒ la confiance peut dépasser 0,60 ; une seule ⇒
      * elle est plafonnée à 0,60 par l'arbitre.
      *
+     * ⚠️ La confiance de `C_hat` n'est PAS une constante : elle est modulée par
+     *    la confiance du filtre et par la nature de son initialisation. Une
+     *    capacité née d'une hypothèse FLOAT (`wasInitFromHypothesis()`) n'a pas
+     *    l'autorité d'une capacité née d'une ancre mesurée — sans cette
+     *    modulation, un `C_hat` encore hypothétique pesait autant qu'un mesuré.
+     *
+     * ⚠️ Avec DEUX estimations, l'arbitre ne rejette aucun outlier (la MAD ne
+     *    devient discriminante qu'à partir de trois) : `capacityFused()` est
+     *    alors une moyenne pondérée, pas un arbitrage. C'est structurel.
+     *
      * La capacité NOMINALE n'entre PAS dans l'arbitrage : c'est une valeur de
      * plaque, pas une mesure de l'état actuel — l'y mettre tirerait la médiane
      * vers une valeur fausse dès que la batterie a vieilli.
      */
     FusionResult resolveCapacity() {
         _arbiter.reset();
+
         const float cHat = _kalman.getKalmanC();
-        if (isfinite(cHat) && cHat > BATTERY_CAPACITY_MIN_AH)
-            _arbiter.add(cHat, 0.80f, SourceMask::COULOMB);
+        if (isfinite(cHat) && cHat > BATTERY_CAPACITY_MIN_AH) {
+            float c = BATTERY_CONF_LEARNED * (0.5f + 0.5f * _kalman.getConfidence());
+            if (_kalman.wasInitFromHypothesis()) c *= 0.7f;
+            _arbiter.add(cHat, constrain(c, 0.05f, 1.0f), SourceMask::COULOMB);
+        }
+
         const float cWear = capacityWear();
         if (isfinite(cWear) && cWear > BATTERY_CAPACITY_MIN_AH)
-            _arbiter.add(cWear, 0.55f, SourceMask::WEAR);
+            _arbiter.add(cWear, BATTERY_CONF_WEAR, SourceMask::WEAR);
+
         return _arbiter.resolve(BATTERY_FUSION_K, 0, BATTERY_FUSION_SIGMA_FLOOR_REL);
     }
 };

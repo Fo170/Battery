@@ -22,3 +22,6 @@ copilot-instructions.md
 *.backup
 *.bak
 *~
+
+# Artefacts de travail (chasse aux bugs)
+analyse.md

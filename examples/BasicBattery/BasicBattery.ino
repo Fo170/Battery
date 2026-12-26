@@ -1,5 +1,5 @@
 /*
- * BasicBattery — exemple minimal de la librairie Battery (v0.1.0)
+ * BasicBattery — exemple minimal de la librairie Battery (v0.1.1)
  *
  * Câble les cinq librairies agrégées et affiche, une fois par seconde :
  *   SoC fusionné, SoC coulomb, capacité retenue, SOH, état de charge.
@@ -15,14 +15,19 @@
 
 #include <Battery.h>
 
-// Plomb AGM 12 V : 6 cellules, 100 Ah, 5 mΩ de résistance interne.
-Battery batt(TECH_AGM, 6, 100.0f, 5.0f);
+// Plomb AGM 12 V : 6 cellules, 100 Ah.
+// ⚠️ 4ᵉ paramètre = résistance interne en mΩ PAR CELLULE (unité de
+//    BatteryModel::R25_mOhm). 0 = défaut de la technologie (AGM : 8 mΩ/cellule,
+//    soit 48 mΩ pour le pack). Passer ici une valeur « batterie » (5 mΩ)
+//    donnerait 30 mΩ réels : 6× trop, et un OCV sur-corrigé sous courant.
+Battery batt(TECH_AGM, 6, 100.0f, 0.0f);
 
 uint32_t lastMs = 0;
 
 // ⚠️ Ce sketch n'utilise QUE Serial.print/println : `Serial.printf` n'existe
 //    pas sur AVR (Uno, Mega) — le garder rendrait l'exemple non portable.
-static void printKV(const char* cle, const char* val) {
+//    Les clés passent par F() pour rester en flash sur AVR.
+static void printKV(const __FlashStringHelper* cle, const char* val) {
     Serial.print(cle); Serial.println(val);
 }
 
@@ -32,13 +37,13 @@ void setup() {
 
     // Vérifie que les cinq dépendances sont bien celles épinglées.
     BatteryVersions v = batteryVersions();
-    printKV("Battery       ", v.battery);
-    printKV("CoulombsAh    ", v.coulombsAh);
-    printKV("BatteryModels ", v.batteryModels);
-    printKV("BatteryKalman ", v.batteryKalman);
-    printKV("LifePredictor ", v.batteryLifePredictor);
-    printKV("BatteryFusion ", v.batteryFusion);
-    printKV("Versions conformes : ", batteryVersionsMatch() ? "OUI" : "NON");
+    printKV(F("Battery       "), v.battery);
+    printKV(F("CoulombsAh    "), v.coulombsAh);
+    printKV(F("BatteryModels "), v.batteryModels);
+    printKV(F("BatteryKalman "), v.batteryKalman);
+    printKV(F("LifePredictor "), v.batteryLifePredictor);
+    printKV(F("BatteryFusion "), v.batteryFusion);
+    printKV(F("Versions conformes : "), batteryVersionsMatch() ? "OUI" : "NON");
     Serial.println();
 
     // Rendement faradique plomb : 0,90 en charge, 1,0 en décharge.
@@ -63,7 +68,7 @@ void loop() {
     float temperature = 25.0f;               // °C
     // ─────────────────────────────────────────────────────────────────────
 
-    batt.update(voltage, current, temperature, dt_s);
+    if (!batt.update(voltage, current, temperature, dt_s)) return;
 
     Serial.print(F("V="));   Serial.print(voltage, 2);
     Serial.print(F(" I="));   Serial.print(current, 2);
@@ -71,7 +76,9 @@ void loop() {
     Serial.print(F(" (coul ")); Serial.print(batt.socCoulomb(), 1);
     Serial.print(F(", V "));    Serial.print(batt.socVoltage(), 1);
     Serial.print(F(") C="));    Serial.print(batt.capacity(), 2);
-    Serial.print(F(" Ah  SOH=")); Serial.print(batt.soh(), 1);
+    Serial.print(F(" Ah  SOH="));
+    if (batt.isLifeReady()) Serial.print(batt.soh(), 1);
+    else                    Serial.print(F("n/a"));   // soh() vaut −1 sans capacité neuve
     Serial.print(F("%  "));     Serial.print(batt.chargeState());
     Serial.print(F("  ["));     Serial.print(batt.learningPhase());
     Serial.println(F("]"));

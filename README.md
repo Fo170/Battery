@@ -120,7 +120,9 @@ récupérées par cette commande : voir « Dépendances externes » ci-dessus.
 ```cpp
 #include <Battery.h>
 
-Battery batt(TECH_AGM, 6, 100.0f, 5.0f);   // AGM, 6 cellules, 100 Ah, 5 mΩ
+// AGM, 6 cellules, 100 Ah. 4ᵉ paramètre = R interne en mΩ PAR CELLULE
+// (0 = défaut de la technologie : 8 mΩ/cellule pour AGM, soit 48 mΩ le pack).
+Battery batt(TECH_AGM, 6, 100.0f, 0.0f);
 
 void setup() {
     batt.setEfficiency(0.90f, 1.00f);      // rendement faradique charge/décharge
@@ -129,7 +131,7 @@ void setup() {
 
 void loop() {
     float dt_s = (millis() - t0) / 1000.0f; t0 = millis();
-    batt.update(tension_V, courant_A, temperature_C, dt_s);
+    if (!batt.update(tension_V, courant_A, temperature_C, dt_s)) return;  // rejeté
 
     Serial.printf("SoC=%.1f%%  C=%.2f Ah  SOH=%.1f%%  %s\n",
                   batt.soc(), batt.capacity(), batt.soh(), batt.chargeState());
@@ -174,7 +176,7 @@ de vérité par librairie** :
 #define __COULOMBSAH_H_VERSION__             "3.1.0"   // CoulombsAh.h
 #define __BATTERYFUSION_H_VERSION__          "1.1.0"   // BatteryFusion.h
 #define __STATISTIQUES_H_VERSION__           "1.0.0"   // Statistiques.h (externe)
-#define __BATTERY_H_VERSION__                "0.1.0"   // Battery.h (façade)
+#define __BATTERY_H_VERSION__                "0.1.1"   // Battery.h (façade)
 ```
 
 ⚠️ `__COULOMBSAH_H_VERSION__` et non `__COULOMB_H_VERSION__` : ce dernier
@@ -264,6 +266,59 @@ déjà la liste complète.
 > `Statistiques-Arduino` compile sur AVR avec deux avertissements
 > `floating constant exceeds range of 'double'` (littéraux hors plage, sans
 > effet ici).
+
+## Algorithmes par technologie — ce qui existe, ce qui manque
+
+### Couverture actuelle, technologie par technologie
+
+| Techno (`TECH_*`) | OCV | Électrique | Thermique | Vieillissement | Spécifique | Ce qui MANQUE |
+|---|---|---|---|---|---|---|
+| **Plomb** : `FLOODED` `AGM` `GEL` `PBC` | polynôme quadratique (`OcvPoly`) | Thévenin 1 RC + 2ᵉ RC + hystérésis 1 état + **gassing** | Arrhenius (`E_a_R`≈3200), `tau_pol` thermique | Miner + rainflow + **sulfatation** + égalisation (BLP) | Peukert (k≈1,10 AGM / 1,20 Gel), `I_ref = C/20` | hystérésis **2 états** (Plett), charge 3 phases (BULK/ABS/FLOAT) *modélisée* (elle est seulement *détectée*), loi de gazage PVsyst dans la lib (elle vit dans le projet Coulomètre), corrosion/PSOC, température interne |
+| **LiFePO4** | table 7 pts | idem sans gassing | Arrhenius | Miner + rainflow | Peukert k≈1,05 | **plateau plat** : l'ancre OCV est peu discriminante → pas d'algo dédié ; lithium plating ; calendaire dépendant du **SoC** |
+| **Li-ion** : `LION` `LIPO` `NMC` `NCA` `LMNO` `LCO` | table 9 pts | idem | Arrhenius | Miner + rainflow | — | croissance SEI, calendaire/SoC, sécurité thermique (emballement), charge CC-CV modélisée |
+| **`LTO`** | table 9 pts | idem | Arrhenius | Miner + rainflow | — | rien de spécifique (vivier de cycles très élevé, paramètres génériques) |
+| **NiMH / NiCd / NiZn** | **polynôme** (peu fiable) | idem | Arrhenius | Miner | Peukert | **fin de charge par −ΔV/ΔT** (méthode standard NiMH/NiCd), effet mémoire (NiCd), surcharge |
+| **`NIFE`** | polynôme **non fiable** (`isOcvReliable()=false`, segments OCV désactivés) | idem | Arrhenius | Miner | `I_ref = C/20` | ancre de SoC **alternative** (l'OCV est inexploitable), appoint d'électrolyte |
+| **`SODIUM`** | table 9 pts mais `isOcvReliable()=false` | idem | Arrhenius | Miner | — | même remarque que NiFe |
+| **`SUPERCAP`** (EDLC) | SoC **par énergie** `(V²−V_min²)/(V_max²−V_min²)` | ESR seule (pas de RC) | — | — | Peukert neutralisé | autodécharge, vieillissement par **ESR**, tension max/cellule |
+| **`ALKALINE`** | polynôme | idem | — | — | `is_rechargeable = false` | rien (primaire, hors périmètre) |
+
+### Algorithmes : présents / absents
+
+| Famille | État | Où |
+|---|---|---|
+| OCV table + interpolation | ✅ | `BatteryModels` (9 technos) |
+| OCV polynôme / cubique (override) | ✅ | `BatteryModel::soc_from_ocv_poly`, `setOcvPolynomial` |
+| Thévenin 1 RC, 2ᵉ branche RC | ✅ | `correctVoltageToOCV` |
+| Hystérésis | ⚠️ 1 état seulement | `setHysteresis` |
+| Gassing | ⚠️ paramètres techno, pas de loi | `setGassing` |
+| Peukert | ✅ (modèle) / ✅ (conversion SoC) | `getEffectiveCapacity`, `BatteryKalman::setSoCPeukert` |
+| Rendement η | ✅ constant par direction | `Battery::setEfficiency` |
+| Comptage coulombs 2 étages | ✅ | `CoulombsAh::Ah_GD` |
+| AFFRLS (R0, R1, τ1) | ✅ | `RlsIdentifier` |
+| EKF d'état (SoC) | ✅ | `SocEkf` |
+| EKF 2D (capacité + vieillissement) | ✅ | `BatteryKalman` |
+| Validation de segments (qualité, garde croisée) | ✅ | `SegmentValidator`, `crossGuard` |
+| Miner + rainflow + EFC | ✅ | `BatteryLifePredictor` |
+| Sulfatation + égalisation (plomb) | ✅ | `BatteryLifePredictor` |
+| Kalman 1D (dérive de capacité) | ✅ | `BatteryLifePredictor` |
+| Fusion médiane + MAD | ✅ (2 estimations seulement) | `EstimateArbiter` |
+| **Analyse de relaxation** (τ1/τ2 après coupure) | ❌ (`SourceMask::RELAX` déclaré, **jamais produit**) | — |
+| **Énergie / SoE (Wh) / SoP** | ❌ (`SourceMask::ENERGY` déclaré, jamais produit) | — |
+| **Fusion OCV + RLS dans l'arbitre** | ❌ (`SourceMask::OCV`/`RLS` déclarés, jamais produits) | — |
+| **EKF conjoint** (SoC + C + R0 ensemble) | ❌ | — |
+| **UKF / points sigma** | ❌ | — |
+| **Modèle thermique interne** (nœud batterie) | ❌ — la T est *mesurée*, jamais *prédite* | — |
+| **SOH par résistance** (ESR) | ❌ — SOH par capacité seule | — |
+| **Vieillissement calendaire fonction du SoC** | ❌ — fonction de T seule | — |
+| **−ΔV / ΔT de fin de charge** (NiMH, NiCd) | ❌ | — |
+| **Interpolation monotone (PCHIP)** | ❌ — linéaire par morceaux | — |
+| **Débruitage Hampel / Savitzky-Golay** | ❌ (la lib `Smoothing` existe dans l'écosystème, non utilisée ici) | — |
+
+> Les trois ❌ marqués `SourceMask::*` sont les moins coûteux à combler : le masque
+> de dépendances est **déjà prévu** dans `BatteryFusion`, il manque seulement le
+> producteur de l'estimation. Tant qu'ils manquent, l'arbitre n'a que **deux**
+> sources (`COULOMB` + `WEAR`) et ne peut donc rejeter aucun outlier.
 
 ## Compiler et vérifier
 
@@ -363,7 +418,7 @@ faut d'abord CoulombsAh 3.1.1 (`platforms` + `printDebug`).
 
 ## Récapitulatif — fiche technique
 
-**Workspace `Fo170/Battery` v0.1.0** — conteneur git (branche `main`) +
+**Workspace `Fo170/Battery` v0.1.1** — conteneur git (branche `main`) +
 façade `src/Battery.h`. Licence **GPL-3.0-only**. Header-only, C++11, zéro
 allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
 
@@ -376,7 +431,7 @@ allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
 | 3 | **BatteryKalman** | 2.4.1 | `__BATTERYKALMAN_H_VERSION__` | SoC fusionné + capacité apprise (EKF 2D), segments ancrés, `SegmentValidator`, garde croisée | 1, 2 | sous-module |
 | 4 | **BatteryLifePredictor** | 1.5.0 | `__BATTERYLIFEPREDICTOR_H_VERSION__` | Usure calendaire + cycles (Miner, rainflow), SOH, EOL, sulfatation | 1, 3 | sous-module |
 | 5 | **BatteryFusion** | 1.1.0 | `__BATTERYFUSION_H_VERSION__` | `EstimateArbiter` : médiane + MAD, masque de dépendances, `sigmaFloorRel` | 7 | sous-module |
-| 6 | **Battery** (façade) | 0.1.0 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
+| 6 | **Battery** (façade) | 0.1.1 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
 | 7 | **Statistiques-Arduino** | 1.0.0 | `__STATISTIQUES_H_VERSION__` | `Statistiques::median()`, `mad()` | — | **externe requise** |
 | 8 | **Persistance** | 1.0.1 | `__PERSISTANCE_H_VERSION__` | Sauvegarde EEPROM / FRAM / LittleFS | — | externe optionnelle |
 
@@ -384,13 +439,16 @@ allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
 
 | Élément | Valeur |
 |---|---|
-| Constructeur | `Battery(tech, cells, capacityAh, rInt_mOhm)` — défauts `TECH_AGM, 6, 0, 0` |
-| Cycle | `update(V, I, T, dt_s)` — 1 Hz mini, 10 Hz conseillé |
+| Constructeur | `Battery(tech, cells, capacityAh, rInt_mOhm)` — défauts `TECH_AGM, 6, 0, 0` ; `rInt_mOhm` en **mΩ par cellule** |
+| Copie | **interdite** (`copy ctor` + `operator=` supprimés : pointeurs internes) |
+| Cycle | `bool update(V, I, T, dt_s)` — 1 Hz mini, 10 Hz conseillé ; `false` = échantillon rejeté |
+| Démarrage | `begin()` idempotent (`_begun`), `isBegun()` ; `update()` refuse avant `begin()` |
 | Ordre interne | η·I·Δt → `Ah_GD` → `BatteryKalman` → `BatteryLifePredictor` → `EstimateArbiter` |
 | η par défaut | 0,90 charge / 1,00 décharge (`setEfficiency`) |
-| Arbitrage | `C_hat` (conf. 0,80, `COULOMB`) + `C_wear` (conf. 0,55, `WEAR`), `k = 3`, plancher 5 % |
+| Arbitrage | `C_hat` (`COULOMB`, conf. 0,80 × (0,5 + 0,5·`confidence()`) — × 0,7 si `wasInitFromHypothesis()`) + `C_wear` (`WEAR`, 0,55) ; `k = 3`, plancher 5 % |
+| Trou d'échantillonnage | rattrapé par tranches ≤ 1 h, max 24 (`BATTERY_LIFE_CHUNK_S`, `BATTERY_LIFE_MAX_CHUNKS`) |
 | Persistance | **aucune** — exposer `socData()`, `kalmanState()`, `life().getState()`, `coulomb()` |
-| RAM | `sizeof(Battery)` = 2744 o (ESP8266) · 3350 o (AVR) |
+| RAM | `sizeof(Battery)` ≈ 2,7 Ko (ESP8266) — 3 champs `_last*` retirés en 0.1.1 ; mesure AVR à refaire |
 | Signe | `I > 0` = charge ⇒ `V_terminal = OCV + I·R0 + V1 + V2` |
 
 ### Plateformes mesurées
