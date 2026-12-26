@@ -1,0 +1,20 @@
+[submodule "CoulombsAh"]
+	path = CoulombsAh
+	url = https://github.com/Fo170/CoulombsAh.git
+	branch = main
+[submodule "BatteryModels"]
+	path = BatteryModels
+	url = https://github.com/Fo170/BatteryModels.git
+	branch = main
+[submodule "BatteryKalman"]
+	path = BatteryKalman
+	url = https://github.com/Fo170/BatteryKalman.git
+	branch = main
+[submodule "BatteryLifePredictor"]
+	path = BatteryLifePredictor
+	url = https://github.com/Fo170/BatteryLifePredictor.git
+	branch = main
+[submodule "BatteryFusion"]
+	path = BatteryFusion
+	url = https://github.com/Fo170/BatteryFusion.git
+	branch = main

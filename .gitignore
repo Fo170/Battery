@@ -1,0 +1,24 @@
+# Instructions locales aux agents — NE JAMAIS publier sur GitHub
+AGENTS.md
+CLAUDE.md
+copilot-instructions.md
+.claude/
+
+# Artefacts de build / IDE
+.pio/
+.pioenvs/
+.piolibdeps/
+.vscode/
+*.o
+*.a
+*.elf
+*.bin
+*.hex
+
+# Conflits Synology Drive
+*_Conflict*
+
+# Sauvegardes locales d'édition
+*.backup
+*.bak
+*~

@@ -1,0 +1,404 @@
+# Battery
+
+Workspace de **modélisation et d'estimation d'état de batterie** pour
+Arduino / ESP8266, avec une **façade** qui allège le code appelant.
+
+> Plateformes : voir [« Plateformes »](#plateformes) — l'ESP8266 marche tel
+> quel, l'ESP32 demande une correction de `library.json` dans CoulombsAh, et
+> l'AVR une correction de `printDebug()`. Le tout tient sur Mega 2560, pas sur
+> Uno.
+
+> Ce dépôt **n'est pas une librairie** : c'est un conteneur git qui rassemble
+> des librairies sœurs (sous-modules), chacune avec son propre dépôt, sa propre
+> version et son propre historique, **plus** un en-tête de façade
+> (`src/Battery.h`) qui les câble.
+
+Reprise de [Fo170/BatteryModelsAlgorithms](https://github.com/Fo170/BatteryModelsAlgorithms)
+— même principe de sous-modules — à laquelle s'ajoute la façade. Toute
+évolution d'une librairie fille se répercute **d'abord** ici (c'est ici que le
+jeu de versions est déclaré), puis dans `BatteryModelsAlgorithms`.
+
+## Contenu
+
+| Librairie | Version | Rôle | Dépend de |
+|---|---|---|---|
+| `BatteryModels` | **2.3.0** | Modèles physiques : OCV (tables + cubique), Thévenin, thermique (Arrhenius), hystérésis, 2ᵉ RC, gassing, Peukert/η, AFFRLS (`RlsIdentifier`), EKF d'état (`SocEkf`) | — |
+| `CoulombsAh` | **3.1.0** | Intégrateur **pur** : comptage coulombs (C) et ampères-heures (Ah) à deux étages, compteurs bruts chargé/déchargé. **Ni** Peukert, **ni** η, **ni** SoC (politiques du projet) | — |
+| `BatteryKalman` | **2.4.1** | Filtre de Kalman étendu 2D (capacité + vieillissement), phases Bootstrap → Tracking, `SegmentValidator`, garde croisée sur la capacité publiée, Peukert sur la conversion Ah→SoC | BatteryModels, CoulombsAh |
+| `BatteryLifePredictor` | **1.5.0** | Prédiction de vie : usure calendaire + cycles (Rainflow), EFC, SOH, EOL, sulfatation, `setWearInit()` | BatteryModels, BatteryKalman |
+| `BatteryFusion` | **1.1.0** | Arbitrage d'estimations multiples : médiane + MAD, masque de dépendances, `sigmaFloorRel` | Statistiques-Arduino |
+
+⚠️ Les dépendances indiquées sont celles du **code** (`#include` réels des
+versions épinglées), pas celles des `library.json` : les cinq librairies
+déclarent `"dependencies": {}` — voir ci-dessous.
+
+Chaîne de dépendances (`A ──► B` = « A inclut B ») :
+
+```
+                          ┌────────────┐
+                          │ CoulombsAh │
+                          └─────┬──────┘
+                                │
+   BatteryModels ───────┬───────┴───────► BatteryKalman
+          ▲             │                      ▲
+          │             │                      │
+          └─────────────┴──── BatteryLifePredictor
+                         (inclut BatteryModels + BatteryKalman)
+
+   BatteryFusion ──► Statistiques-Arduino  (externe, hors sous-module)
+```
+
+> Écart avec les tables plus anciennes : `CoulombsAh` **3.1.0** ne dépend plus
+> de `Persistance` (dépendance retirée : le header n'inclut qu'`Arduino.h`), et
+> `BatteryFusion` n'existait pas.
+
+### Dépendances externes
+
+Ni l'une ni l'autre n'est un sous-module de ce dépôt : chacune vit à côté, dans
+`_GitHub/`.
+
+| Librairie | Version | Statut | Pourquoi |
+|---|---|---|---|
+| [Fo170/Statistiques-Arduino](https://github.com/Fo170/Statistiques-Arduino) | **1.0.0** | **REQUISE** | `BatteryFusion.h` inclut `Statistiques.h` (médiane, MAD) |
+| [Fo170/Persistance](https://github.com/Fo170/Persistance) | **1.0.1** | optionnelle | sauvegarde des états (EEPROM / FRAM / LittleFS) — **aucune** des cinq librairies ne l'inclut |
+
+Dossiers locaux : `_GitHub/Statistiques-Arduino` et `_GitHub/Persistance`.
+
+À fournir par le projet consommateur :
+
+```ini
+lib_deps =
+    https://github.com/Fo170/Statistiques-Arduino@1.0.0
+    ; optionnel, si le projet persiste les états :
+    https://github.com/Fo170/Persistance@1.0.1
+```
+
+⚠️ **Aucune** des librairies filles ne déclare ses propres dépendances dans son
+`library.json` (`"dependencies": {}`) : ce qui n'est pas un sous-module ici doit
+être déclaré par le projet qui compile.
+
+`Persistance` reste utile même si rien ne l'impose : la façade **ne persiste
+rien**, elle expose seulement les états (`socData()`, `kalmanState()`,
+`life().getState()`, `coulomb()`). Backends : `persistance_EEPROM.h`,
+`persistance_FRAM.h` (via `FRAM_I2C_FM24CL16B`), `persistance_LittleFS.h`.
+
+## Arborescence
+
+```
+Battery/
+├── src/Battery.h          ← façade (hors sous-module, versionnée ici)
+├── examples/BasicBattery/  exemple compilable (.ino + son platformio.ini)
+├── platformio.ini         harnais : compile la façade + les 5 sous-modules
+├── lib_deps.ini           catalogue des pins, à recopier dans un projet
+├── CoulombsAh/            sous-module → Fo170/CoulombsAh        @ v3.1.0
+├── BatteryModels/         sous-module → Fo170/BatteryModels     @ v2.3.0
+├── BatteryKalman/         sous-module → Fo170/BatteryKalman     @ v2.4.1
+├── BatteryLifePredictor/  sous-module → Fo170/BatteryLifePredictor @ v1.5.0
+├── BatteryFusion/         sous-module → Fo170/BatteryFusion     @ v1.1.0
+├── .gitmodules  .gitignore  LICENSE
+├── README.md
+└── CHANGELOG.md
+```
+
+Les cinq pins sont les **derniers tags publiés** en amont (vérifié le 2026-12-26
+par `git ls-remote --tags`).
+
+## Récupérer le dépôt
+
+```bash
+git clone https://github.com/Fo170/Battery.git
+cd Battery
+git submodule update --init --recursive      # les cinq librairies filles
+```
+
+`git submodule status` affiche le commit épinglé de chacune (`(v2.3.0)` …).
+Les dépendances externes (`Statistiques-Arduino`, `Persistance`) ne sont pas
+récupérées par cette commande : voir « Dépendances externes » ci-dessus.
+
+## Utiliser la façade
+
+```cpp
+#include <Battery.h>
+
+Battery batt(TECH_AGM, 6, 100.0f, 5.0f);   // AGM, 6 cellules, 100 Ah, 5 mΩ
+
+void setup() {
+    batt.setEfficiency(0.90f, 1.00f);      // rendement faradique charge/décharge
+    batt.begin();                          // capacité neuve connue → SOH calculé
+}
+
+void loop() {
+    float dt_s = (millis() - t0) / 1000.0f; t0 = millis();
+    batt.update(tension_V, courant_A, temperature_C, dt_s);
+
+    Serial.printf("SoC=%.1f%%  C=%.2f Ah  SOH=%.1f%%  %s\n",
+                  batt.soc(), batt.capacity(), batt.soh(), batt.chargeState());
+}
+```
+
+Ce que fait `update()` — **dans cet ordre, qui est une contrainte** :
+
+1. rendement faradique η appliqué au **courant**, puis intégration dans `Ah_GD` :
+   `ΔC = I·η·Δt` ;
+2. `BatteryKalman::update(V, I, T, dt_s)` — il lit le delta de `Ah_GD` en
+   micro-coulombs **entiers** (exact) et en déduit SoC, capacité, cycles ;
+3. `BatteryLifePredictor::update(V, I, T, dt_h)` — usure, SOH, EOL ;
+4. `EstimateArbiter` — arbitrage des deux estimations de capacité (`C_hat`
+   apprise / `C_wear` par usure), avec leur masque de dépendances.
+
+### Accesseurs
+
+| Méthode | Unité | Sens |
+|---|---|---|
+| `soc()` | % | SoC fusionné — la valeur à afficher |
+| `socCoulomb()` / `socVoltage()` | % | les deux composantes |
+| `capacity()` | Ah | capacité réellement utilisée pour intégrer le SoC |
+| `capacityLearned()` | Ah | `C_hat` apprise par segments |
+| `capacityWear()` | Ah | capacité déduite de l'usure |
+| `capacityFused()` | Ah | résultat de l'arbitre (lecture seule, ne pilote rien) |
+| `soh()` / `wear()` | % / 0…1 | état de santé, usure totale |
+| `remainingLifeYears()` / `daysToEOL()` | années / jours | < 0 = non calculable |
+| `ahIntegrated()` / `ahAvailable()` | Ah | intégré net / restituable au régime courant |
+| `chargeState()` / `learningPhase()` | — | « Float », « Discharge »… / phase Kalman |
+| `model()`, `kalman()`, `coulomb()`, `life()`, `socData()`, `kalmanState()` | — | accès direct aux briques (persistance, réglages) |
+
+### Vérifier les versions
+
+Chaque librairie déclare sa version dans son propre header — **une seule source
+de vérité par librairie** :
+
+```cpp
+#define __BATTERYMODELS_H_VERSION__          "2.3.0"   // BatteryModelsCore.h
+#define __BATTERYKALMAN_H_VERSION__          "2.4.1"   // BatteryKalman.h
+#define __BATTERYLIFEPREDICTOR_H_VERSION__   "1.5.0"   // BatteryLifePredictor.h
+#define __COULOMBSAH_H_VERSION__             "3.1.0"   // CoulombsAh.h
+#define __BATTERYFUSION_H_VERSION__          "1.1.0"   // BatteryFusion.h
+#define __STATISTIQUES_H_VERSION__           "1.0.0"   // Statistiques.h (externe)
+#define __BATTERY_H_VERSION__                "0.1.0"   // Battery.h (façade)
+```
+
+⚠️ `__COULOMBSAH_H_VERSION__` et non `__COULOMB_H_VERSION__` : ce dernier
+appartenait à l'ancienne librairie `Coulomb.h`, séparée depuis CoulombsAh 3.1.0.
+
+La façade les agrège — un projet hôte peut alimenter une page `/version` sans
+recopier les numéros :
+
+```cpp
+BatteryVersions v = batteryVersions();   // chaînes compilées
+bool ok = batteryVersionsMatch();        // exactement les versions épinglées ?
+```
+
+## Conventions
+
+- **Signe** : `I > 0` = charge, `I < 0` = décharge ⇒
+  `V_terminal = OCV + I·R0 + V1 + V2`.
+- **Unités** : `R_int` / `R2` de `BatteryModels` en **mΩ par cellule** ;
+  `R0` / `R1` de `RlsIdentifier` en **Ω batterie**.
+- **OCV monotone croissant sur [0,1]** — l'inverse par bissection l'exige.
+- **Pas de membre nommé `_P`, `_C`, `_r`, `_q`, `_x`** : macros du SDK ESP8266.
+- Header-only, C++11, aucune allocation dynamique, aucun STL.
+- Commentaires, README et CHANGELOG en **français**.
+
+## Plateformes
+
+Mesuré le 2026-12-26 (PlatformIO 6.1.19, `framework = arduino`) :
+
+| Cible | Résultat | RAM | Flash | Ce qu'il faut pour que ça passe |
+|---|---|---|---|---|
+| ESP8266 `d1_mini` | ✅ **SUCCESS** | 32 816 / 81 920 (40 %) | 304 863 / 1 044 464 (29 %) | rien — c'est la cible de référence |
+| ESP32 `esp32dev` | ✅ **SUCCESS**\* | 25 036 / 327 680 (7,6 %) | 298 717 / 1 310 720 (22,8 %) | `library.json` de **CoulombsAh** : `"platforms": "espressif8266"` → liste complète |
+| RP2040 `pico` | ✅ **SUCCESS**\* | 44 320 / 270 336 (16,4 %) | 4 634 / 2 097 152 (0,2 %) | les 2 corrections CoulombsAh (`platforms` + `printf`) |
+| RP2350 `rpipico2` | ✅ **SUCCESS**\* | 17 596 / 524 288 (3,4 %) | 66 344 / 4 190 208 (1,6 %) | idem ; board RP2350 = plateforme `maxgerhardt/platform-raspberrypi` (la `raspberrypi` officielle 1.20.0 n'a que `pico` et `nanorp2040connect`) |
+| AVR `megaatmega2560` | ✅ **SUCCESS**\* | 4 250 / 8 192 (52 %) | 52 802 / 253 952 (21 %) | `printDebug()` de **CoulombsAh** : `Serial.printf` n'existe pas sur AVR |
+| AVR `uno` (ATmega328) | ❌ ne rentre pas | 4 250 / 2 048 (207 %) | 52 326 / 32 256 (162 %) | rien à corriger : la RAM et la flash manquent |
+
+\* mesuré avec `lib_compat_mode = off` et les deux corrections appliquées à une
+**copie** des headers (les dépôts filles ne sont pas modifiés).
+
+Sur RP2040/RP2350 les deux corrections sont nécessaires : en `strict`,
+`CoulombsAh` est exclue du graphe (vérifié : `CoulombsAh.h: No such file`), et
+la plateforme `raspberrypi` utilise le cœur **arduino-mbed** dont
+`Serial` (`arduino::UART`) **n'a pas `printf`** — même erreur qu'en AVR.
+
+`sizeof(Battery)` : **2744 o** sur ESP8266, **3350 o** sur AVR (pointeurs 16 bits).
+
+### Les deux corrections à porter dans CoulombsAh (→ v3.1.1)
+
+**1. `CoulombsAh/library.json`** — seule librairie à ne déclarer qu'une plateforme.
+En `lib_compat_mode = strict`, elle est alors **exclue** du graphe et la façade
+échoue sur `#include "CoulombsAh.h"` :
+
+```json
+"platforms": ["espressif8266", "espressif32", "atmelsam", "teensy", "ststm32", "raspberrypi", "atmelavr"]
+```
+
+**2. `CoulombsAh.h` → `printDebug()`** — `Serial.printf` est une API ESP. Le corps
+d'une méthode membre est analysé même si elle n'est jamais appelée, donc
+**l'inclusion seule échoue sur AVR** :
+
+```cpp
+void printDebug() const {
+    Serial.println(F("--- CoulombsAh (deux etages, brut) ---"));
+#if defined(ARDUINO_ARCH_ESP8266) || defined(ARDUINO_ARCH_ESP32)
+    Serial.printf("Ah charges    : %lld + %.9f = %.9f\n", /* … */);
+    /* … */
+#else
+    Serial.print(F("Ah charges    : ")); Serial.println(getAhCharged(), 9);
+    /* … */
+#endif
+}
+```
+
+À vérifier aussi (non bloquant aujourd'hui) : `BatteryLifePredictor/library.json`
+n'a pas `atmelsam` dans ses `platforms` ; les quatre autres librairies déclarent
+déjà la liste complète.
+
+> `Statistiques-Arduino` compile sur AVR avec deux avertissements
+> `floating constant exceeds range of 'double'` (littéraux hors plage, sans
+> effet ici).
+
+## Compiler et vérifier
+
+Aucun test unitaire dans cet écosystème : **la vérification = la compilation**.
+
+```bash
+# Harnais du dépôt : compile la façade + les cinq sous-modules épinglés
+pio run                    # env par défaut = d1_mini (ESP8266)
+pio run -e d1_mini         # explicite
+cd examples/BasicBattery
+pio run                    # l'exemple seul (même chose, depuis son dossier)
+```
+
+Les deux passent par `lib_extra_dirs` : le dépôt est compilé **tel quel**,
+seule la dépendance externe `Statistiques-Arduino` est téléchargée (`lib_deps`).
+Attendu :
+
+```
+Dependency Graph
+|-- Statistiques @ 1.0.0+sha.d15f2ea
+|-- src
+|-- CoulombsAh @ 3.1.0
+|-- BatteryModels @ 2.3.0
+|-- BatteryKalman @ 2.4.1
+|-- BatteryLifePredictor @ 1.5.0
+|-- BatteryFusion @ 1.1.0
+```
+
+## Démarrer un projet PlatformIO
+
+### 1. Les dépendances
+
+Recopier `lib_deps.ini` (catalogue, sans section `[env]`) dans le `lib_deps` du
+projet, ou reprendre le bloc ci-dessous — **tags exacts**, jamais `@^x.y.z` :
+
+```ini
+lib_deps =
+    https://github.com/Fo170/CoulombsAh@3.1.0
+    https://github.com/Fo170/BatteryModels@2.3.0
+    https://github.com/Fo170/BatteryKalman@2.4.1
+    https://github.com/Fo170/BatteryLifePredictor@1.5.0
+    https://github.com/Fo170/BatteryFusion@1.1.0
+    https://github.com/Fo170/Statistiques-Arduino@1.0.0
+    ; optionnel, si le projet persiste les états :
+    ;https://github.com/Fo170/Persistance@1.0.1
+```
+
+`Statistiques-Arduino` est **obligatoire** : aucune des cinq librairies ne
+déclare ses dépendances, et `BatteryFusion.h` inclut `Statistiques.h`.
+
+### 2. La façade
+
+`Battery.h` **n'est pas publiée** comme librairie PlatformIO (ce dépôt n'a pas
+de `library.json`) : deux façons de l'obtenir —
+
+- copier `src/Battery.h` dans le `include/` du projet (le plus simple, c'est un
+  en-tête unique et autonome) ;
+- ou pointer `lib_extra_dirs` sur un clone local du dépôt.
+
+### 3. `platformio.ini` minimal
+
+```ini
+[env:d1_mini]
+platform = espressif8266
+board = d1_mini
+framework = arduino
+monitor_speed = 115200
+
+lib_deps =
+    https://github.com/Fo170/CoulombsAh@3.1.0
+    https://github.com/Fo170/BatteryModels@2.3.0
+    https://github.com/Fo170/BatteryKalman@2.4.1
+    https://github.com/Fo170/BatteryLifePredictor@1.5.0
+    https://github.com/Fo170/BatteryFusion@1.1.0
+    https://github.com/Fo170/Statistiques-Arduino@1.0.0
+
+lib_ldf_mode = chain+
+lib_compat_mode = strict
+```
+
+Vérifié : ce `platformio.ini` + `Battery.h` dans `include/` + l'exemple →
+**SUCCESS** (RAM 33 632 / 81 920, Flash 304 927 / 1 044 464).
+
+Pour une autre cible que l'ESP8266, voir [« Plateformes »](#plateformes) : il
+faut d'abord CoulombsAh 3.1.1 (`platforms` + `printDebug`).
+
+## Mettre à jour une librairie fille
+
+1. Éditer et committer dans **son** dépôt (`git -C <Lib> checkout main` puis
+   commit, tag, push) ;
+2. `git -C <Lib> checkout vX.Y.Z` (le sous-module revient en HEAD détachée sur
+   le tag) ;
+3. mettre à jour la constante `BATTERY_PIN_*` correspondante dans
+   `src/Battery.h`, le tableau ci-dessus et `CHANGELOG.md` ;
+4. `git add <Lib> src/Battery.h README.md CHANGELOG.md` puis commit dans ce dépôt ;
+5. répercuter dans `BatteryModelsAlgorithms`.
+
+## Récapitulatif — fiche technique
+
+**Workspace `Fo170/Battery` v0.1.0** — conteneur git (branche `main`) +
+façade `src/Battery.h`. Licence **GPL-3.0-only**. Header-only, C++11, zéro
+allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
+
+### Les briques
+
+| # | Lib | Ver. | Macro de version | Rôle en une ligne | Dépend de | Origine |
+|---|---|---|---|---|---|---|
+| 1 | **BatteryModels** | 2.3.0 | `__BATTERYMODELS_H_VERSION__` | Modèle physique : 20 technos, OCV, Thévenin, thermique, hystérésis, 2ᵉ RC, gassing, Peukert/η, AFFRLS, `SocEkf` | — | sous-module |
+| 2 | **CoulombsAh** | 3.1.0 | `__COULOMBSAH_H_VERSION__` | Intégrateur **pur** : compte Ah/C/µC à deux étages, compteurs bruts chg/dis | — | sous-module |
+| 3 | **BatteryKalman** | 2.4.1 | `__BATTERYKALMAN_H_VERSION__` | SoC fusionné + capacité apprise (EKF 2D), segments ancrés, `SegmentValidator`, garde croisée | 1, 2 | sous-module |
+| 4 | **BatteryLifePredictor** | 1.5.0 | `__BATTERYLIFEPREDICTOR_H_VERSION__` | Usure calendaire + cycles (Miner, rainflow), SOH, EOL, sulfatation | 1, 3 | sous-module |
+| 5 | **BatteryFusion** | 1.1.0 | `__BATTERYFUSION_H_VERSION__` | `EstimateArbiter` : médiane + MAD, masque de dépendances, `sigmaFloorRel` | 7 | sous-module |
+| 6 | **Battery** (façade) | 0.1.0 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
+| 7 | **Statistiques-Arduino** | 1.0.0 | `__STATISTIQUES_H_VERSION__` | `Statistiques::median()`, `mad()` | — | **externe requise** |
+| 8 | **Persistance** | 1.0.1 | `__PERSISTANCE_H_VERSION__` | Sauvegarde EEPROM / FRAM / LittleFS | — | externe optionnelle |
+
+### Comportement de la façade
+
+| Élément | Valeur |
+|---|---|
+| Constructeur | `Battery(tech, cells, capacityAh, rInt_mOhm)` — défauts `TECH_AGM, 6, 0, 0` |
+| Cycle | `update(V, I, T, dt_s)` — 1 Hz mini, 10 Hz conseillé |
+| Ordre interne | η·I·Δt → `Ah_GD` → `BatteryKalman` → `BatteryLifePredictor` → `EstimateArbiter` |
+| η par défaut | 0,90 charge / 1,00 décharge (`setEfficiency`) |
+| Arbitrage | `C_hat` (conf. 0,80, `COULOMB`) + `C_wear` (conf. 0,55, `WEAR`), `k = 3`, plancher 5 % |
+| Persistance | **aucune** — exposer `socData()`, `kalmanState()`, `life().getState()`, `coulomb()` |
+| RAM | `sizeof(Battery)` = 2744 o (ESP8266) · 3350 o (AVR) |
+| Signe | `I > 0` = charge ⇒ `V_terminal = OCV + I·R0 + V1 + V2` |
+
+### Plateformes mesurées
+
+| Cible | État | RAM | Flash |
+|---|---|---|---|
+| ESP8266 `d1_mini` | ✅ tel quel | 32 816 / 81 920 | 304 863 / 1 044 464 |
+| ESP32 `esp32dev` | ✅ + 2 correctifs | 25 036 / 327 680 | 298 717 / 1 310 720 |
+| RP2040 `pico` | ✅ + 2 correctifs | 44 320 / 270 336 | 4 634 / 2 097 152 |
+| RP2350 `rpipico2` | ✅ + 2 correctifs | 17 596 / 524 288 | 66 344 / 4 190 208 |
+| AVR `megaatmega2560` | ✅ + 2 correctifs | 4 250 / 8 192 | 52 802 / 253 952 |
+| AVR `uno` | ❌ RAM + flash | 4 250 / 2 048 | 52 326 / 32 256 |
+
+« 2 correctifs » = `platforms` + `Serial.printf` dans **CoulombsAh** (→ v3.1.1) —
+détail en [« Plateformes »](#plateformes).
+
+## Licence
+
+GPL-3.0-only — voir [LICENSE](LICENSE).
