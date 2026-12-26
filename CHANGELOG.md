@@ -4,6 +4,24 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.4] — 2026-12-26 — lot (c)
+
+### Modifié
+
+- **Pin `BatteryModels` 2.5.0 → 2.6.0** (sous-module) : LiFePO4, Li-ion,
+  NiFe/sodium, supercondensateur.
+  - `tech_LiFePO4_plateauConfidence()` — confiance d'ancre OCV `1/(1+|pente|/0,5)`
+    (**max réel 0,71** : le plateau n'est pas parfaitement plat) ;
+    `tech_LiFePO4_platingRisk()` — charge sous 0 °C ;
+  - `tech_LiIon_thermalRunawayRisk()` (0 à 45 °C → 1 à 80 °C),
+    `tech_LiIon_cccvPhase()` (0/CC/CV), `tech_LiIon_seiRate()` — vieillissement
+    calendaire **fonction du SoC** (1,00 à 25 °C / 50 %) ;
+  - `tech_NiFe_ocvAnchorUncertaintyPct()` = 15 pts,
+    `tech_Sodium_ocvAnchorUncertaintyPct()` = 10 pts ;
+  - `tech_Supercap_selfDischargePctPerDay()` (5 %/j à 25 °C, Q10 = 2),
+    `tech_Supercap_esrAgingFactor()` (ESR ×2 par +20 °C, +50 %/100 k cycles).
+- `BATTERY_PIN_BATTERYMODELS` → `"2.6.0"` ; README, `lib_deps.ini`, exemple alignés.
+
 ## [0.1.3] — 2026-12-26 — lot (b)
 
 ### Modifié
