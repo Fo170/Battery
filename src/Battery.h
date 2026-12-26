@@ -1,6 +1,6 @@
 /**
  * @file Battery.h
- * @brief Battery v0.1.6 — façade unifiée « tout type de batterie ».
+ * @brief Battery v0.1.7 — façade unifiée « tout type de batterie ».
  * @author FOURNET Olivier (olivier.fournet@free.fr)
  * @license GPL-3.0-only
  *
@@ -12,7 +12,7 @@
  * qui les câble. Aucun algorithme n'est réimplémenté ici :
  *
  *     CoulombsAh           3.1.1  intégrateur PUR (compte, ne modélise rien)
- *     BatteryModels        2.7.0  modèle physique, 20 technologies
+ *     BatteryModels        2.8.0  modèle physique, 20 technologies
  *     BatteryKalman        2.4.1  SoC fusionné + capacité apprise (EKF 2D)
  *     BatteryLifePredictor 1.5.1  usure, SOH, fin de vie
  *     BatteryFusion        1.1.0  arbitrage d'estimations (médiane + MAD)
@@ -83,14 +83,14 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.6"
+#define __BATTERY_H_VERSION__ "0.1.7"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
 // versions du README.md et dans le CHANGELOG.md — ensemble, avec le gitlink
 // du sous-module correspondant.
 #define BATTERY_PIN_COULOMBSAH           "3.1.1"
-#define BATTERY_PIN_BATTERYMODELS        "2.7.0"
+#define BATTERY_PIN_BATTERYMODELS        "2.8.0"
 #define BATTERY_PIN_BATTERYKALMAN        "2.4.1"
 #define BATTERY_PIN_BATTERYLIFEPREDICTOR "1.5.1"
 #define BATTERY_PIN_BATTERYFUSION        "1.1.0"
@@ -110,6 +110,9 @@
 #endif
 #ifndef BATTERY_CAPACITY_MIN_AH
 #define BATTERY_CAPACITY_MIN_AH 0.5f  // plancher : en dessous, la valeur est ignorée
+#endif
+#ifndef BATTERY_CCCV_TAIL_PCT
+#define BATTERY_CCCV_TAIL_PCT 0.05f   // courant de queue CC-CV = 5 % de C (C/20)
 #endif
 #ifndef BATTERY_CONF_LEARNED
 #define BATTERY_CONF_LEARNED 0.80f    // crédibilité a priori de C_hat (apprise)
@@ -280,7 +283,7 @@ public:
         if (!isfinite(dt_s) || dt_s <= 0.0f) return false;
 
         // 1. Intégration — η porte sur le COURANT, jamais sur dt.
-        //    v0.1.6 : sur un PLOMB, `setGassingModel(true)` remplace l'η de
+        //    v0.1.7 : sur un PLOMB, `setGassingModel(true)` remplace l'η de
         //    charge constant par la loi PVsyst (`tech_Pb_chargeEfficiency`) :
         //    au-delà du seuil de dégagement, une part du courant part en gaz et
         //    ne charge pas. Sans cela, η = 0,90 sur-comptait la charge.
@@ -331,6 +334,10 @@ public:
         // 4. Arbitrage des deux estimations de capacité.
         _fusion = resolveCapacity();
 
+        // 5. Phase de charge modélisée + température courante (v0.1.7).
+        _stage = computeChargeStage(voltage, current);
+        _tLast = temperature;
+
         return true;
     }
 
@@ -380,6 +387,64 @@ public:
 
     /** @return La loi de gazage est-elle active ? */
     bool isGassingModelOn() const { return _gasEnabled; }
+
+    // ------------------------------------------------------------
+    // Phase de charge, marge thermique, vieillissement SEI (v0.1.7)
+    // ------------------------------------------------------------
+    /** Phases de charge publiées par la façade (les codes diffèrent selon la
+     *  technologie : `tech_Pb_chargeStage` vs `tech_LiIon_cccvPhase`). */
+    enum ChargeStage : uint8_t {
+        STAGE_NONE = 0, STAGE_BULK, STAGE_ABSORPTION, STAGE_FLOAT,
+        STAGE_CC, STAGE_CV
+    };
+
+    /**
+     * @brief Phase de CHARGE modélisée, calculée au dernier `update()`.
+     *
+     * - **plomb** : `BULK` / `ABSORPTION` / `FLOAT` (`tech_Pb_chargeStage`) ;
+     * - **lithium** : `CC` / `CV` (`tech_LiIon_cccvPhase`, queue à
+     *   `BATTERY_CCCV_TAIL_PCT` × capacité) ;
+     * - « — » : hors charge, ou technologie sans phase modélisée.
+     *
+     * ⚠️ Différent de `chargeState()` : celui-ci est *détecté* par
+     *    `BatteryKalman` (Float / Discharge / Bulk / …), celui-là est la phase
+     *    de CHARGE *modélisée* par la technologie.
+     */
+    const char* chargeStage() const {
+        switch (_stage) {
+            case STAGE_BULK:       return "BULK";
+            case STAGE_ABSORPTION: return "ABSORPTION";
+            case STAGE_FLOAT:      return "FLOAT";
+            case STAGE_CC:         return "CC";
+            case STAGE_CV:         return "CV";
+            default:               return "-";
+        }
+    }
+
+    /** @return Phase de charge en clair (pour le code appelant). */
+    ChargeStage chargeStageId() const { return (ChargeStage)_stage; }
+
+    /**
+     * @return Marge thermique [0 ; 1] du lithium : 0 jusqu'à 45 °C, 1 à 80 °C
+     *         (`tech_LiIon_thermalRunawayRisk`) ; **0** hors lithium.
+     *
+     * Indicateur de MARGE (pas d'incident) : il monte avant le danger.
+     */
+    float thermalRisk() const {
+        return techIsLithium(_model.getTechnology())
+             ? tech_LiIon_thermalRunawayRisk(_tLast) : 0.0f;
+    }
+
+    /**
+     * @return Vitesse RELATIVE de croissance SEI (vieillissement calendaire) :
+     *         1,00 à 25 °C et 50 % de SoC ; **1,0** hors lithium.
+     *
+     * Dépend de la TEMPÉRATURE **et du SoC** — ce que le modèle de vie
+     * (`BatteryLifePredictor`) ne fait pas : son calendaire ne dépend que de T.
+     */
+    float seiRate() {
+        return techSeiRate(_model.getTechnology(), _tLast, _kalman.getSoC());
+    }
 
     /**
      * @brief Déclare une capacité MESURÉE (décharge contrôlée).
@@ -517,8 +582,10 @@ private:
 
     float        _etaCharge    = BATTERY_ETA_CHARGE;
     float        _etaDischarge = BATTERY_ETA_DISCHARGE;
+    uint8_t      _stage        = STAGE_NONE;   // phase de charge (v0.1.7)
+    float        _tLast        = 25.0f;        // dernière température vue
 
-    // Gazage (plomb) — v0.1.6. Désactivé par défaut : le comportement de
+    // Gazage (plomb) — v0.1.7. Désactivé par défaut : le comportement de
     // `update()` reste alors exactement celui d'avant.
     bool  _gasEnabled = false;
     float _gasIref    = 0.45f;    // A    — courant de dégagement au seuil
@@ -547,6 +614,50 @@ private:
             _kalman.setCapacityPrior(cWear);
         else
             _kalman.setCapacityPrior(0.0f);
+    }
+
+    /**
+     * @brief Phase de charge modélisée (v0.1.7).
+     *
+     * Plomb : `tech_Pb_chargeStage()` avec les seuils de la TECHNOLOGIE
+     * (`getFloatVoltage()` / `getAbsorptionVoltage()` du modèle, ramenés par
+     * cellule) et le courant de floating maximal de sa `DetectionConfig`.
+     * Lithium : `tech_LiIon_cccvPhase()` avec la tension d'absorption par
+     * cellule et une queue de charge à `BATTERY_CCCV_TAIL_PCT` × capacité.
+     *
+     * @return code `Battery::ChargeStage`
+     */
+    uint8_t computeChargeStage(float voltage, float current) {
+        if (!(current > 0.0f)) return STAGE_NONE;
+        const BatteryTech t = _model.getTechnology();
+        const float cells = (float)_model.getCellCount();
+        if (cells <= 0.0f) return STAGE_NONE;
+        const float v_cell = voltage / cells;
+
+        if (techUsesGassing(t)) {                 // plomb
+            const DetectionConfig& d = _model.getDetectionConfig();
+            float i_float_max = max(d.float_current_min_A,
+                                    _model.getNominalCapacity() * d.float_current_factor);
+            switch (tech_Pb_chargeStage(v_cell, current,
+                                        _model.getFloatVoltage() / cells,
+                                        _model.getAbsorptionVoltage() / cells,
+                                        i_float_max)) {
+                case PB_STAGE_BULK:       return STAGE_BULK;
+                case PB_STAGE_ABSORPTION: return STAGE_ABSORPTION;
+                case PB_STAGE_FLOAT:      return STAGE_FLOAT;
+                default:                  return STAGE_NONE;
+            }
+        }
+        if (techIsLithium(t)) {                   // lithium : CC-CV
+            switch (tech_LiIon_cccvPhase(v_cell, current,
+                                         _model.getAbsorptionVoltage() / cells,
+                                         BATTERY_CCCV_TAIL_PCT * _model.getNominalCapacity())) {
+                case 1:  return STAGE_CC;
+                case 2:  return STAGE_CV;
+                default: return STAGE_NONE;
+            }
+        }
+        return STAGE_NONE;
     }
 
     /**

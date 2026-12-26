@@ -22,7 +22,7 @@ jeu de versions est déclaré), puis dans `BatteryModelsAlgorithms`.
 
 | Librairie | Version | Rôle | Dépend de |
 |---|---|---|---|
-| `BatteryModels` | **2.7.0** | Modèles physiques : OCV (tables + cubique), Thévenin, thermique (Arrhenius), hystérésis, 2ᵉ RC, gassing, Peukert/η, AFFRLS (`RlsIdentifier`), EKF d'état (`SocEkf`) | — |
+| `BatteryModels` | **2.8.0** | Modèles physiques : OCV (tables + cubique), Thévenin, thermique (Arrhenius), hystérésis, 2ᵉ RC, gassing, Peukert/η, AFFRLS (`RlsIdentifier`), EKF d'état (`SocEkf`) | — |
 | `CoulombsAh` | **3.1.1** | Intégrateur **pur** : comptage coulombs (C) et ampères-heures (Ah) à deux étages, compteurs bruts chargé/déchargé. **Ni** Peukert, **ni** η, **ni** SoC (politiques du projet) | — |
 | `BatteryKalman` | **2.4.1** | Filtre de Kalman étendu 2D (capacité + vieillissement), phases Bootstrap → Tracking, `SegmentValidator`, garde croisée sur la capacité publiée, Peukert sur la conversion Ah→SoC | BatteryModels, CoulombsAh |
 | `BatteryLifePredictor` | **1.5.1** | Prédiction de vie : usure calendaire + cycles (Rainflow), EFC, SOH, EOL, sulfatation, `setWearInit()` | BatteryModels, BatteryKalman |
@@ -91,7 +91,7 @@ Battery/
 ├── platformio.ini         harnais : compile la façade + les 5 sous-modules
 ├── lib_deps.ini           catalogue des pins, à recopier dans un projet
 ├── CoulombsAh/            sous-module → Fo170/CoulombsAh        @ v3.1.1
-├── BatteryModels/         sous-module → Fo170/BatteryModels     @ v2.7.0
+├── BatteryModels/         sous-module → Fo170/BatteryModels     @ v2.8.0
 ├── BatteryKalman/         sous-module → Fo170/BatteryKalman     @ v2.4.1
 ├── BatteryLifePredictor/  sous-module → Fo170/BatteryLifePredictor @ v1.5.1
 ├── BatteryFusion/         sous-module → Fo170/BatteryFusion     @ v1.1.0
@@ -111,7 +111,7 @@ cd Battery
 git submodule update --init --recursive      # les cinq librairies filles
 ```
 
-`git submodule status` affiche le commit épinglé de chacune (`(v2.7.0)` …).
+`git submodule status` affiche le commit épinglé de chacune (`(v2.8.0)` …).
 Les dépendances externes (`Statistiques-Arduino`, `Persistance`) ne sont pas
 récupérées par cette commande : voir « Dépendances externes » ci-dessus.
 
@@ -170,13 +170,13 @@ Chaque librairie déclare sa version dans son propre header — **une seule sour
 de vérité par librairie** :
 
 ```cpp
-#define __BATTERYMODELS_H_VERSION__          "2.7.0"   // BatteryModelsCore.h
+#define __BATTERYMODELS_H_VERSION__          "2.8.0"   // BatteryModelsCore.h
 #define __BATTERYKALMAN_H_VERSION__          "2.4.1"   // BatteryKalman.h
 #define __BATTERYLIFEPREDICTOR_H_VERSION__   "1.5.1"   // BatteryLifePredictor.h
 #define __COULOMBSAH_H_VERSION__             "3.1.1"   // CoulombsAh.h
 #define __BATTERYFUSION_H_VERSION__          "1.1.0"   // BatteryFusion.h
 #define __STATISTIQUES_H_VERSION__           "1.0.0"   // Statistiques.h (externe)
-#define __BATTERY_H_VERSION__                "0.1.6"   // Battery.h (façade)
+#define __BATTERY_H_VERSION__                "0.1.7"   // Battery.h (façade)
 ```
 
 ⚠️ `__COULOMBSAH_H_VERSION__` et non `__COULOMB_H_VERSION__` : ce dernier
@@ -289,10 +289,18 @@ bit près à la v2.3.0 pour les 20 technologies.
 | **c** | `tech/Supercap.h` | `tech_Supercap_selfDischargePctPerDay(T)`, `tech_Supercap_esrAgingFactor(T, cycles)` |
 | **Plomb** (v2.7.0) | `tech/Pb.h` | `tech_Pb_chargeStage(V, I, v_float, v_abs, i_float_max)` → `PB_STAGE_IDLE/BULK/ABSORPTION/FLOAT`, `tech_Pb_psocFactor(h_psoc, h_eq)`, `tech_Pb_corrosionRate(T)` ; gazage **paramétrable** (`i_ref, delta, v_gas25, tempco` en arguments) |
 | **Plomb** | `tech/TechRegistry.h` | `techUsesGassing(tech)` — plomb seulement (FLOODED, AGM, GEL, PBC) |
+| **Lithium** (v2.8.0) | `tech/LiFePO4.h`, `tech/LTO.h` | `tech_LiFePO4_seiRate(T, SoC)` (Ea/R 5500 K), `tech_LTO_seiRate(T, SoC)` (4000 K), `tech_LiFePO4_ocvAnchorUncertaintyPct(V)` = `100·(1−confiance)` |
+| **Lithium** | `tech/LiIon.h` | `tech_LiIon_sohFromEsr(esrFactor)` — SOH par **résistance** (`100·(2−f)`, ESR doublée = EOL) |
+| **Lithium** | `tech/TechRegistry.h` | `techSeiRate(tech, T, SoC)` (tout le lithium), `techIsLithium(tech)` |
 
-**Branché** : le gazage l'est depuis **v0.1.6** — `Battery::setGassingModel(true)`
-remplace l'η de charge constant par `tech_Pb_chargeEfficiency()` (plomb
-seulement, désactivé par défaut).
+**Branché dans la façade** :
+
+| Brique | Version | Accesseur |
+|---|---|---|
+| Gazage PVsyst (plomb) | v0.1.6 | `setGassingModel()` / `isGassingModelOn()` |
+| Phase de charge modélisée | v0.1.7 | `chargeStage()` → `BULK`/`ABSORPTION`/`FLOAT` (plomb) ou `CC`/`CV` (lithium) |
+| Marge thermique (lithium) | v0.1.7 | `thermalRisk()` |
+| Vieillissement SEI f(T, SoC) | v0.1.7 | `seiRate()` |
 
 ⚠️ Les **autres** briques (v2.5.0 / v2.6.0 / reste du Plomb) sont encore des
 **briques de décision** : elles *disent* (seuils, confiances, facteurs) mais ne
@@ -305,8 +313,8 @@ sont pas branchées dans `BatteryKalman` ni dans la façade.
 | Techno (`TECH_*`) | OCV | Électrique | Thermique | Vieillissement | Spécifique | Ce qui MANQUE |
 |---|---|---|---|---|---|---|
 | **Plomb** : `FLOODED` `AGM` `GEL` `PBC` | polynôme quadratique (`OcvPoly`) | Thévenin 1 RC + 2ᵉ RC + hystérésis 1 état + **gassing** ✅ loi PVsyst (v2.5.0) **branchée** dans la façade (v0.1.6) | Arrhenius (`E_a_R`≈3200), `tau_pol` thermique | Miner + rainflow + **sulfatation** + égalisation (BLP) + **PSoC** + **corrosion** (v2.7.0) | Peukert (k≈1,10 AGM / 1,20 Gel), `I_ref = C/20`, η de charge corrigé du gazage, **charge 3 phases** (v2.7.0) | hystérésis **2 états** (Plett), température interne |
-| **LiFePO4** | table 7 pts | idem sans gassing | Arrhenius | Miner + rainflow | Peukert k≈1,05, **confiance de plateau** (v2.6.0), **plating** (v2.6.0) | calendaire dépendant du **SoC** (la vitesse SEI est Li-ion), ancre alternative sur plateau |
-| **Li-ion** : `LION` `LIPO` `NMC` `NCA` `LMNO` `LCO` | table 9 pts | idem | Arrhenius | Miner + rainflow + **SEI f(SoC)** (v2.6.0) | **marge thermique** (v2.6.0), **phases CC-CV** (v2.6.0) | rien de structurel — reste à **brancher** ces fonctions dans le filtre |
+| **LiFePO4** | table 7 pts | idem sans gassing | Arrhenius | Miner + rainflow + **SEI f(T,SoC)** (v2.8.0) | Peukert k≈1,05, **confiance de plateau** (v2.6.0), **plating** (v2.6.0), **u_ancre** en points de SoC (v2.8.0) | ancre alternative sur plateau |
+| **Li-ion** : `LION` `LIPO` `NMC` `NCA` `LMNO` `LCO` | table 9 pts | idem | Arrhenius | Miner + rainflow + **SEI f(SoC)** (v2.6.0) | **marge thermique**, **phases CC-CV**, **SOH par ESR** (v2.8.0) | rien de structurel — reste à **brancher** ces fonctions dans le filtre |
 | **`LTO`** | table 9 pts | idem | Arrhenius | Miner + rainflow | — | rien de spécifique (vivier de cycles très élevé, paramètres génériques) |
 | **NiMH / NiCd / NiZn** | **polynôme** (peu fiable) | idem | Arrhenius | Miner | Peukert, **fin de charge −ΔV/ΔT** (v2.5.0) | effet mémoire (NiCd), comptage de surcharge |
 | **`NIFE`** | polynôme **non fiable** (`isOcvReliable()=false`, segments OCV désactivés) | idem | Arrhenius | Miner | `I_ref = C/20`, **incertitude d'ancre OCV = 15 pts** (v2.6.0) | ancre de SoC **alternative** (l'OCV est inexploitable), appoint d'électrolyte |
@@ -341,7 +349,7 @@ sont pas branchées dans `BatteryKalman` ni dans la façade.
 | Risque de lithium-plating | ✅ **v2.6.0** — charge sous 0 °C | `tech_LiFePO4_platingRisk` |
 | Marge thermique Li-ion | ✅ **v2.6.0** — 0 à 45 °C → 1 à 80 °C | `tech_LiIon_thermalRunawayRisk` |
 | Phases de charge CC-CV | ✅ **v2.6.0** | `tech_LiIon_cccvPhase` |
-| Vieillissement calendaire **fonction du SoC** | ✅ **v2.6.0** (Li-ion, SEI) — 1,00 à 25 °C / 50 % | `tech_LiIon_seiRate` |
+| Vieillissement calendaire **fonction du SoC** | ✅ **v2.6.0** (Li-ion), **étendu v2.8.0** à LFP/LTO — 1,00 à 25 °C / 50 % | `tech_LiIon_seiRate`, `techSeiRate` |
 | Incertitude d'ancre OCV (NiFe, sodium) | ✅ **v2.6.0** — 15 / 10 points | `tech_NiFe_ocvAnchorUncertaintyPct`, `tech_Sodium_…` |
 | Autodécharge + vieillissement ESR (supercap) | ✅ **v2.6.0** — 5 %/j (Q10=2), ESR ×2/+20 °C | `tech_Supercap_selfDischargePctPerDay`, `…_esrAgingFactor` |
 | **Analyse de relaxation** (τ1/τ2 après coupure) | ❌ (`SourceMask::RELAX` déclaré, **jamais produit**) | — |
@@ -350,7 +358,7 @@ sont pas branchées dans `BatteryKalman` ni dans la façade.
 | **EKF conjoint** (SoC + C + R0 ensemble) | ❌ | — |
 | **UKF / points sigma** | ❌ | — |
 | **Modèle thermique interne** (nœud batterie) | ❌ — la T est *mesurée*, jamais *prédite* | — |
-| **SOH par résistance** (ESR) | ❌ — SOH par capacité seule | — |
+| **SOH par résistance** (ESR) | ✅ **v2.8.0** — `100·(2−facteur)`, ESR doublée = EOL | `tech_LiIon_sohFromEsr` |
 | **Hystérésis 2 états** (Plett) | ❌ — 1 état ; réglage plomb exposé (`tech_Pb_hysteresis*`) | — |
 | **Interpolation monotone (PCHIP)** | ❌ — linéaire par morceaux | — |
 | **Débruitage Hampel / Savitzky-Golay** | ❌ (la lib `Smoothing` existe dans l'écosystème, non utilisée ici) | — |
@@ -388,7 +396,7 @@ Dependency Graph
 |-- Statistiques @ 1.0.0+sha.d15f2ea
 |-- src
 |-- CoulombsAh @ 3.1.1
-|-- BatteryModels @ 2.7.0
+|-- BatteryModels @ 2.8.0
 |-- BatteryKalman @ 2.4.1
 |-- BatteryLifePredictor @ 1.5.1
 |-- BatteryFusion @ 1.1.0
@@ -404,7 +412,7 @@ projet, ou reprendre le bloc ci-dessous — **tags exacts**, jamais `@^x.y.z` :
 ```ini
 lib_deps =
     https://github.com/Fo170/CoulombsAh@3.1.1
-    https://github.com/Fo170/BatteryModels@2.7.0
+    https://github.com/Fo170/BatteryModels@2.8.0
     https://github.com/Fo170/BatteryKalman@2.4.1
     https://github.com/Fo170/BatteryLifePredictor@1.5.1
     https://github.com/Fo170/BatteryFusion@1.1.0
@@ -436,7 +444,7 @@ monitor_speed = 115200
 
 lib_deps =
     https://github.com/Fo170/CoulombsAh@3.1.1
-    https://github.com/Fo170/BatteryModels@2.7.0
+    https://github.com/Fo170/BatteryModels@2.8.0
     https://github.com/Fo170/BatteryKalman@2.4.1
     https://github.com/Fo170/BatteryLifePredictor@1.5.1
     https://github.com/Fo170/BatteryFusion@1.1.0
@@ -465,7 +473,7 @@ faut d'abord CoulombsAh 3.1.1 (`platforms` + `printDebug`).
 
 ## Récapitulatif — fiche technique
 
-**Workspace `Fo170/Battery` v0.1.6** — conteneur git (branche `main`) +
+**Workspace `Fo170/Battery` v0.1.7** — conteneur git (branche `main`) +
 façade `src/Battery.h`. Licence **GPL-3.0-only**. Header-only, C++11, zéro
 allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
 
@@ -473,12 +481,12 @@ allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
 
 | # | Lib | Ver. | Macro de version | Rôle en une ligne | Dépend de | Origine |
 |---|---|---|---|---|---|---|
-| 1 | **BatteryModels** | 2.7.0 | `__BATTERYMODELS_H_VERSION__` | Modèle physique : 20 technos, OCV, Thévenin, thermique, hystérésis, 2ᵉ RC, gassing, Peukert/η, AFFRLS, `SocEkf` | — | sous-module |
+| 1 | **BatteryModels** | 2.8.0 | `__BATTERYMODELS_H_VERSION__` | Modèle physique : 20 technos, OCV, Thévenin, thermique, hystérésis, 2ᵉ RC, gassing, Peukert/η, AFFRLS, `SocEkf` | — | sous-module |
 | 2 | **CoulombsAh** | 3.1.1 | `__COULOMBSAH_H_VERSION__` | Intégrateur **pur** : compte Ah/C/µC à deux étages, compteurs bruts chg/dis | — | sous-module |
 | 3 | **BatteryKalman** | 2.4.1 | `__BATTERYKALMAN_H_VERSION__` | SoC fusionné + capacité apprise (EKF 2D), segments ancrés, `SegmentValidator`, garde croisée | 1, 2 | sous-module |
 | 4 | **BatteryLifePredictor** | 1.5.1 | `__BATTERYLIFEPREDICTOR_H_VERSION__` | Usure calendaire + cycles (Miner, rainflow), SOH, EOL, sulfatation | 1, 3 | sous-module |
 | 5 | **BatteryFusion** | 1.1.0 | `__BATTERYFUSION_H_VERSION__` | `EstimateArbiter` : médiane + MAD, masque de dépendances, `sigmaFloorRel` | 7 | sous-module |
-| 6 | **Battery** (façade) | 0.1.6 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
+| 6 | **Battery** (façade) | 0.1.7 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
 | 7 | **Statistiques-Arduino** | 1.0.0 | `__STATISTIQUES_H_VERSION__` | `Statistiques::median()`, `mad()` | — | **externe requise** |
 | 8 | **Persistance** | 1.0.1 | `__PERSISTANCE_H_VERSION__` | Sauvegarde EEPROM / FRAM / LittleFS | — | externe optionnelle |
 
@@ -519,6 +527,7 @@ détail en [« Plateformes »](#plateformes).
 
 | Version | Date | Contenu |
 |---|---|---|
+| **0.1.7** | 2026-12-26 | **Étape Lithium** — pin BatteryModels **2.8.0** + **branchement** de 3 briques : `chargeStage()` (CC/CV ou BULK/ABSORPTION/FLOAT), `thermalRisk()`, `seiRate()` |
 | **0.1.6** | 2026-12-26 | **Étape Plomb** — pin BatteryModels **2.7.0** + **branchement du gazage** : `Battery::setGassingModel()` remplace l'η de charge par la loi PVsyst (plomb seulement, désactivé par défaut) |
 | **0.1.5** | 2026-12-26 | **Portabilité** — pins CoulombsAh **3.1.1** (`platforms` + `printDebug`) et BatteryLifePredictor **1.5.1** (`atmelsam`) : les 7 cibles compilent en `lib_compat_mode = strict` |
 | **0.1.4** | 2026-12-26 | **Lot (c)** — pin BatteryModels **2.6.0** : LiFePO4, Li-ion, NiFe/sodium, supercondensateur |
@@ -531,6 +540,7 @@ détail en [« Plateformes »](#plateformes).
 
 | Version | Contenu |
 |---|---|
+| **2.8.0** | **étape Lithium** — SEI par chimie (Li-ion 5000 K, LFP 5500 K, LTO 4000 K), `techSeiRate()`, `techIsLithium()`, SOH par ESR, u_ancre LiFePO4 |
 | **2.7.0** | **étape Plomb** — charge 3 phases (BULK/ABSORPTION/FLOAT), PSoC, corrosion, gazage paramétrable, `techUsesGassing()` |
 | **2.6.0** | lot (c) — 7 fonctions de décision (LiFePO4, Li-ion, NiFe/sodium, supercap) |
 | **2.5.0** | lot (b) — gazage plomb (PVsyst) + `-ΔV` NiMH/NiCd |

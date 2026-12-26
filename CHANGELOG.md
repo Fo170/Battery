@@ -4,6 +4,26 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.7] — 2026-12-26 — étape Lithium
+
+### Modifié
+
+- **Pin `BatteryModels` 2.7.0 → 2.8.0** (sous-module) : **étape Lithium** —
+  `tech_LiFePO4_seiRate()` (Ea/R 5500 K), `tech_LTO_seiRate()` (4000 K),
+  `techSeiRate()` (aiguillage tout le lithium), `techIsLithium()`,
+  `tech_LiIon_sohFromEsr()`, `tech_LiFePO4_ocvAnchorUncertaintyPct()`.
+
+### Ajouté — la façade branche trois briques lithium
+
+- **`chargeStage()`** → `"BULK"`/`"ABSORPTION"`/`"FLOAT"` (plomb) ou
+  `"CC"`/`"CV"` (lithium, queue à `BATTERY_CCCV_TAIL_PCT` × C) ou `"-"`.
+  Distinct de `chargeState()` (état *détecté*) : ici la phase est *modélisée*.
+  `chargeStageId()` renvoie l'enum `Battery::ChargeStage`.
+- **`thermalRisk()`** → marge thermique [0 ; 1] du lithium (0 à 45 °C → 1 à
+  80 °C) ; 0 hors lithium.
+- **`seiRate()`** → vitesse relative de croissance SEI (1,00 à 25 °C / 50 %) ;
+  1,0 hors lithium. C'est le vieillissement calendaire **fonction du SoC**.
+
 ## [0.1.6] — 2026-12-26 — étape Plomb (branchement du gazage)
 
 ### Modifié
