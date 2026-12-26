@@ -4,6 +4,25 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.10] — 2026-12-26 — étape Supercondensateur
+
+### Modifié
+
+- **Pin `BatteryModels` 2.10.0 → 2.11.0** (sous-module) : **étape
+  Supercondensateur** — `tech_Supercap_energyWh()`, `tech_Supercap_sohFromEsr()`,
+  `tech_Supercap_isEol()`, `techSohFromEsr()`.
+
+### Ajouté — la façade branche le SOH par résistance
+
+- **`setMeasuredEsr(ohms)`** — déclare l'ESR **mesurée** (Ω batterie entière).
+  Le SOH n'était calculé que par la **capacité** ; or un lithium ou un
+  supercondensateur perd aussi — et parfois d'abord — sa résistance.
+- **`esrFactor()`** → ESR mesurée / ESR nominale (`getInternalResistance()` ×
+  cellules / 1000), 1,0 = neuf ; −1 si non renseignée.
+- **`sohFromEsr()`** → **SOH par résistance** `100·(2 − facteur)` (ESR doublée =
+  fin de vie) ; −1 si non calculable **ou** si la technologie ne se juge pas sur
+  l'ESR (plomb, nickel, alkaline).
+
 ## [0.1.9] — 2026-12-26 — étape NiFe/Sodium
 
 ### Modifié
