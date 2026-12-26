@@ -233,23 +233,24 @@ En `lib_compat_mode = strict`, elle était **exclue** du graphe et la façade
 "platforms": ["espressif8266", "espressif32", "atmelsam", "teensy", "ststm32", "raspberrypi", "atmelavr"]
 ```
 
-**2. `CoulombsAh.h` → `printDebug()`** — `Serial.printf` est une API ESP. Le corps
-d'une méthode membre est analysé même si elle n'est jamais appelée, donc
-**l'inclusion seule échouait** sur AVR, arduino-mbed (RP2040), libmaple (STM32)
-et ArduinoCore-samd (SAMD21) :
+**2. `CoulombsAh.h` → `printDebug()` neutralisée** — `Serial.printf` est une API
+ESP. Le corps d'une méthode membre est analysé même si elle n'est jamais
+appelée, donc **l'inclusion seule échouait** sur AVR, arduino-mbed (RP2040),
+libmaple (STM32) et ArduinoCore-samd (SAMD21). La section « Diagnostic » est
+désormais **entre `/* … */`** : elle n'est plus compilée du tout.
 
 ```cpp
-void printDebug() const {
-    Serial.println(F("--- CoulombsAh (deux etages, brut) ---"));
-#if defined(ARDUINO_ARCH_ESP8266) || defined(ARDUINO_ARCH_ESP32) || defined(ESP8266) || defined(ESP32)
-    Serial.printf("Ah charges    : %lld + %.9f = %.9f\n", /* … */);
-    /* … */
-#else
-    Serial.print(F("Ah charges    : ")); Serial.println(getAhCharged(), 9);
-    /* … */
-#endif
-}
+    /*
+    void printDebug() const {
+        Serial.println(F("--- CoulombsAh (deux etages, brut) ---"));
+        Serial.printf("Ah charges    : %lld + %.9f = %.9f\n", /* … */);
+        /* … */
+    }
+    */
 ```
+
+⚠️ **`Ah_GD::printDebug()` n'existe plus** : un appelant doit retirer son appel
+(connu à ce jour : `Coulometre/src/Ah_fct.h:150`, `gd.printDebug();`).
 
 **3. (SAMD21 seulement) `BatteryLifePredictor/library.json`** — il lui manquait
 `atmelsam` (six plateformes sur sept) → **v1.5.1** : `BatteryLifePredictor.h:
