@@ -1,6 +1,6 @@
 /**
  * @file Battery.h
- * @brief Battery v0.1.4 — façade unifiée « tout type de batterie ».
+ * @brief Battery v0.1.5 — façade unifiée « tout type de batterie ».
  * @author FOURNET Olivier (olivier.fournet@free.fr)
  * @license GPL-3.0-only
  *
@@ -11,10 +11,10 @@
  * dont les librairies filles sont des SOUS-MODULES épinglés, plus cet en-tête
  * qui les câble. Aucun algorithme n'est réimplémenté ici :
  *
- *     CoulombsAh           3.1.0  intégrateur PUR (compte, ne modélise rien)
+ *     CoulombsAh           3.1.1  intégrateur PUR (compte, ne modélise rien)
  *     BatteryModels        2.6.0  modèle physique, 20 technologies
  *     BatteryKalman        2.4.1  SoC fusionné + capacité apprise (EKF 2D)
- *     BatteryLifePredictor 1.5.0  usure, SOH, fin de vie
+ *     BatteryLifePredictor 1.5.1  usure, SOH, fin de vie
  *     BatteryFusion        1.1.0  arbitrage d'estimations (médiane + MAD)
  *
  * Dépendance EXTERNE (pas un sous-module de ce dépôt) : `Statistiques-Arduino`
@@ -83,16 +83,16 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.4"
+#define __BATTERY_H_VERSION__ "0.1.5"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
 // versions du README.md et dans le CHANGELOG.md — ensemble, avec le gitlink
 // du sous-module correspondant.
-#define BATTERY_PIN_COULOMBSAH           "3.1.0"
+#define BATTERY_PIN_COULOMBSAH           "3.1.1"
 #define BATTERY_PIN_BATTERYMODELS        "2.6.0"
 #define BATTERY_PIN_BATTERYKALMAN        "2.4.1"
-#define BATTERY_PIN_BATTERYLIFEPREDICTOR "1.5.0"
+#define BATTERY_PIN_BATTERYLIFEPREDICTOR "1.5.1"
 #define BATTERY_PIN_BATTERYFUSION        "1.1.0"
 
 // ── Réglages par défaut (surchargeables par #define avant #include) ─────────

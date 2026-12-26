@@ -4,6 +4,34 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.5] — 2026-12-26 — portabilité : les cibles autres qu'ESP8266 compilent en `strict`
+
+### Modifié
+
+- **Pin `CoulombsAh` 3.1.0 → 3.1.1** : `library.json` déclare enfin les sept
+  plateformes (il n'avait que `espressif8266` → librairie **exclue** du graphe en
+  `lib_compat_mode = strict`) et `printDebug()` garde son `Serial.printf` par
+  architecture (absent sur AVR, arduino-mbed, libmaple, ArduinoCore-samd).
+- **Pin `BatteryLifePredictor` 1.5.0 → 1.5.1** : `atmelsam` ajouté à
+  `platforms` (six sur sept → `BatteryLifePredictor.h` introuvable sur SAMD21).
+- `platformio.ini` : les six `[env:*]` (`d1_mini`, `esp32dev`, `pico`,
+  `megaatmega2560`, `stm32`, `samd`, `teensy40`) sont **décommentés et actifs** —
+  toutes compilent en `strict`, sans `lib_compat_mode = off`.
+- `BATTERY_PIN_COULOMBSAH` → `"3.1.1"`, `BATTERY_PIN_BATTERYLIFEPREDICTOR` →
+  `"1.5.1"` ; README (tableau Plateformes réécrit), `lib_deps.ini`, exemple alignés.
+
+### Vérifié (PlatformIO 6.1.19, `lib_compat_mode = strict`)
+
+| Cible | RAM | Flash |
+|---|---|---|
+| ESP8266 `d1_mini` | 32 816 / 81 920 | 304 863 / 1 044 464 |
+| ESP32 `esp32dev` | 24 204 / 327 680 | 299 753 / 1 310 720 |
+| RP2040 `pico` | 43 488 / 270 336 | 4 634 / 2 097 152 |
+| STM32 `bluepill_f103c8` | 3 964 / 20 480 | 50 740 / 65 536 (77,4 %) |
+| SAMD21 `zero` | 5 740 / 32 768 | 60 784 / 262 144 |
+| Teensy 4.0 `teensy40` | 15 808 RAM1 | 64 464 + 12 952 + 8 596 |
+| AVR `megaatmega2560` | 3 531 / 8 192 | 54 256 / 253 952 |
+
 ## [0.1.4] — 2026-12-26 — lot (c)
 
 ### Modifié
