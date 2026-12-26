@@ -209,6 +209,9 @@ Mesuré le 2026-12-26 (PlatformIO 6.1.19, `framework = arduino`) :
 | ESP32 `esp32dev` | ✅ **SUCCESS**\* | 25 036 / 327 680 (7,6 %) | 298 717 / 1 310 720 (22,8 %) | `library.json` de **CoulombsAh** : `"platforms": "espressif8266"` → liste complète |
 | RP2040 `pico` | ✅ **SUCCESS**\* | 44 320 / 270 336 (16,4 %) | 4 634 / 2 097 152 (0,2 %) | les 2 corrections CoulombsAh (`platforms` + `printf`) |
 | RP2350 `rpipico2` | ✅ **SUCCESS**\* | 17 596 / 524 288 (3,4 %) | 66 344 / 4 190 208 (1,6 %) | idem ; board RP2350 = plateforme `maxgerhardt/platform-raspberrypi` (la `raspberrypi` officielle 1.20.0 n'a que `pico` et `nanorp2040connect`) |
+| STM32 `bluepill_f103c8` | ✅ **SUCCESS**\* | 4 796 / 20 480 (23,4 %) | 49 664 / 65 536 (75,8 %) | les 2 corrections CoulombsAh |
+| SAMD21 `zero` (atmelsam) | ✅ **SUCCESS**\* | 6 572 / 32 768 (20,1 %) | 59 824 / 262 144 (22,8 %) | les 2 corrections CoulombsAh |
+| Teensy 4.0 `teensy40` | ✅ **SUCCESS**\* | 16 640 / 512 Ko RAM1 (libre 442 112) | 63 440 + 12 952 + 8 596 / 2 Mo | les 2 corrections CoulombsAh |
 | AVR `megaatmega2560` | ✅ **SUCCESS**\* | 4 250 / 8 192 (52 %) | 52 802 / 253 952 (21 %) | `printDebug()` de **CoulombsAh** : `Serial.printf` n'existe pas sur AVR |
 | AVR `uno` (ATmega328) | ❌ ne rentre pas | 4 250 / 2 048 (207 %) | 52 326 / 32 256 (162 %) | rien à corriger : la RAM et la flash manquent |
 
@@ -219,6 +222,11 @@ Sur RP2040/RP2350 les deux corrections sont nécessaires : en `strict`,
 `CoulombsAh` est exclue du graphe (vérifié : `CoulombsAh.h: No such file`), et
 la plateforme `raspberrypi` utilise le cœur **arduino-mbed** dont
 `Serial` (`arduino::UART`) **n'a pas `printf`** — même erreur qu'en AVR.
+
+Idem sur **STM32** (cœur libmaple), **SAMD21** (ArduinoCore-samd) et **Teensy** :
+`Serial.printf` n'y existe pas non plus — ces trois cibles ne compilent qu'avec
+le correctif `printDebug()`. En `strict`, toutes échouent de la même façon sur
+`CoulombsAh.h` (manifeste).
 
 `sizeof(Battery)` : **2744 o** sur ESP8266, **3350 o** sur AVR (pointeurs 16 bits).
 
@@ -393,6 +401,9 @@ allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
 | ESP32 `esp32dev` | ✅ + 2 correctifs | 25 036 / 327 680 | 298 717 / 1 310 720 |
 | RP2040 `pico` | ✅ + 2 correctifs | 44 320 / 270 336 | 4 634 / 2 097 152 |
 | RP2350 `rpipico2` | ✅ + 2 correctifs | 17 596 / 524 288 | 66 344 / 4 190 208 |
+| STM32 `bluepill_f103c8` | ✅ + 2 correctifs | 4 796 / 20 480 | 49 664 / 65 536 |
+| SAMD21 `zero` | ✅ + 2 correctifs | 6 572 / 32 768 | 59 824 / 262 144 |
+| Teensy 4.0 `teensy40` | ✅ + 2 correctifs | 16 640 / 512 Ko | 63 440 + 12 952 + 8 596 / 2 Mo |
 | AVR `megaatmega2560` | ✅ + 2 correctifs | 4 250 / 8 192 | 52 802 / 253 952 |
 | AVR `uno` | ❌ RAM + flash | 4 250 / 2 048 | 52 326 / 32 256 |
 

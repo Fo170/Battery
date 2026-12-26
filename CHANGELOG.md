@@ -69,11 +69,15 @@ jeu de versions des librairies filles et la façade qui les câble.
   `lib_compat_mode = off` (ou la liste `platforms` corrigée dans CoulombsAh) ;
   RP2040 `pico` ✅ et RP2350 `rpipico2` ✅ (plateforme
   `maxgerhardt/platform-raspberrypi`) avec les deux correctifs CoulombsAh ;
+  **STM32 `bluepill_f103c8` ✅** (4 796 o RAM, 49 664 o flash — 75,8 % des 64 Ko),
+  **SAMD21 `zero` ✅** (6 572 o RAM, 59 824 o flash) et **Teensy 4.0 ✅**
+  (16 640 o de variables, 63 440 o de code) avec les mêmes correctifs ;
   AVR Mega 2560 ✅ après correction de `Serial.printf` dans
   `CoulombsAh::printDebug()` ; **Uno ❌** (4 250 o RAM pour 2 048, 52 Ko flash
   pour 32 Ko). Détail et correctifs dans le README, section « Plateformes ».
-- Le cœur **arduino-mbed** (plateforme `raspberrypi` officielle) n'a pas
-  `Serial.printf` : même blocage qu'en AVR.
+- Le cœur **arduino-mbed** (plateforme `raspberrypi` officielle), **libmaple**
+  (STM32) et **ArduinoCore-samd** n'ont pas `Serial.printf` : même blocage qu'en
+  AVR — seule la branche ESP (ESP8266/ESP32) expose cette API.
 
 ### Modifié
 
