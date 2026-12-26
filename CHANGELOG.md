@@ -4,6 +4,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.2] — 2026-12-26
+
+### Modifié
+
+- **Pin `BatteryModels` 2.3.0 → 2.4.0** (sous-module) : découpage par
+  technologie. `BatteryModel.h` est renommé **`BatteryModelPhy.h`** (modèle
+  physique **commun**, plus aucun `switch (tech)`) ; chaque `tech/<Famille>.h`
+  porte le comportement de sa technologie et `tech/TechRegistry.h` aiguille.
+  **Aucune formule modifiée** — sortie identique au bit près à la 2.3.0 pour
+  les 20 technologies (comparaison numérique avant/après).
+- `BATTERY_PIN_BATTERYMODELS` → `"2.4.0"` ; README, `lib_deps.ini`, exemple
+  alignés.
+
 ## [0.1.1] — 2026-12-26
 
 Correctifs de la chasse aux bugs (17 findings : 1 critique, 5 majeurs,
