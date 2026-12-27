@@ -4,6 +4,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.19] — 2026-12-27 — consensus SoC (médiane + MAD des 3 observateurs)
+
+### Ajouté
+
+- `socFused()` — fusion **robuste** des 3 observateurs de SoC
+  (`socCoulomb()`, `socVoltage()`, `pngvSoC()`) par **médiane + MAD** (rejet
+  d'outlier) : un observateur qui dérive est écarté par les deux autres.
+- `socFusedConfidence()`, `socFusedUsed()`, `socFusedRejected()` — diagnostic
+  du consensus.
+
+C'est le mécanisme de convergence des 3 modèles en parallèle (coulomb, OCV,
+PNGV) — chacun se cadre sur les deux autres via l'`EstimateArbiter`.
+
 ## [0.1.18] — 2026-12-27 — OCV universel Shepherd/Tremblay
 
 ### Ajouté

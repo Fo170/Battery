@@ -1,6 +1,6 @@
 /**
  * @file Battery.h
- * @brief Battery v0.1.18 — façade unifiée « tout type de batterie ».
+ * @brief Battery v0.1.19 — façade unifiée « tout type de batterie ».
  * @author FOURNET Olivier (olivier.fournet@free.fr)
  * @license GPL-3.0-only
  *
@@ -83,7 +83,7 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.18"
+#define __BATTERY_H_VERSION__ "0.1.19"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
@@ -749,6 +749,43 @@ public:
     /** @return SoC déduit de l'OCV corrigé (%) */
     float socVoltage() { return _kalman.getSoCVoltage(); }
 
+    // ------------------------------------------------------------
+    // CONSENSUS SoC — v0.1.19 (médiane + MAD des 3 observateurs)
+    // ------------------------------------------------------------
+    /**
+     * @brief SoC de consensus : fusion robuste des 3 observateurs.
+     *
+     * Fusionne `socCoulomb()` (compteur), `socVoltage()` (OCV) et `pngvSoC()`
+     * (bulk, si activé) par **médiane + MAD** (rejet d'outlier), au lieu du
+     * simple Kalman. Un observateur qui dérive est écarté par les deux autres.
+     *
+     * @return SoC (%) ; retombe sur `soc()` si aucune estimation exploitable.
+     */
+    float socFused() {
+        _socArbiter.reset();
+        // Coulomb : fiable court terme (∫I·η·dt), dérive long terme (C incertain).
+        const float sC = socCoulomb();
+        if (isfinite(sC) && sC >= 0.0f && sC <= 100.0f)
+            _socArbiter.add(sC, 0.70f, SourceMask::COULOMB);
+        // OCV : précis au repos, bruité sous charge (correction I·R).
+        const float sV = socVoltage();
+        if (isfinite(sV) && sV >= 0.0f && sV <= 100.0f)
+            _socArbiter.add(sV, 0.60f, SourceMask::OCV);
+        // PNGV : lisse (bulk), mais intègre le courant comme le coulomb.
+        const float sP = pngvSoC();
+        if (isfinite(sP) && sP >= 0.0f && sP <= 100.0f)
+            _socArbiter.add(sP, 0.50f, SourceMask::COULOMB);
+        _socFusion = _socArbiter.resolve(BATTERY_FUSION_K, 0, BATTERY_FUSION_SIGMA_FLOOR_REL);
+        return _socFusion.valid ? _socFusion.value : soc();
+    }
+    /** @return Confiance du consensus SoC (0…1) */
+    float socFusedConfidence() const { return _socFusion.confidence; }
+    /** @return Nombre d'observateurs retenus (outliers écartés) */
+    uint8_t socFusedUsed() const { return _socFusion.used; }
+    /** @return Nombre d'observateurs écartés comme outliers */
+    uint8_t socFusedRejected() const { return _socFusion.rejected; }
+
+
     /**
      * @return Capacité réellement utilisée pour intégrer le SoC (Ah)
      *
@@ -854,6 +891,7 @@ private:
     BatteryKalman        _kalman;
     BatteryLifePredictor _life;
     EstimateArbiter      _arbiter;
+    EstimateArbiter      _socArbiter;   // consensus SoC (v0.1.19)
 
     float        _etaCharge    = BATTERY_ETA_CHARGE;
     float        _etaDischarge = BATTERY_ETA_DISCHARGE;
@@ -879,6 +917,7 @@ private:
     bool         _lifeReady    = false;
     bool         _begun        = false;
     FusionResult _fusion;
+    FusionResult _socFusion;   // résultat du consensus SoC (v0.1.19)
 
     /**
      * @brief Publie la capacité d'usure comme référence INDÉPENDANTE.
