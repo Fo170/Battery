@@ -103,6 +103,57 @@ Battery/
 Les cinq pins sont les **derniers tags publiés** en amont (vérifié le 2026-12-26
 par `git ls-remote --tags`).
 
+## Cartographie des fichiers et formules clés
+
+### Quel fichier fait quoi
+
+| Fichier | Rôle | Ce qu'il contient |
+|---|---|---|
+| `src/Battery.h` | **façade** | `begin()`/`update()`, accesseurs (`soc()`, `socFused()`, `capacity()`, `soh()`…), le câblage des 5 briques et le **consensus SoC** |
+| `BatteryModels/src/BatteryModelsCore.h` | socle commun | enums `TECH_*`, structs (`TechParams`, `OcvPoly`, `DetectionConfig`, `KalmanTuning`), interpolation OCV |
+| `BatteryModels/src/BatteryModelPhy.h` | **modèle physique** | Thévenin 2-RC, hystérésis (1/2 états), gazage, nœud thermique, **Shepherd/Tremblay**, **PNGV** |
+| `BatteryModels/src/tech/<Famille>.h` | comportement par chimie | `TECH_PARAMS_*` + `tech_<X>_*` (OCV, Peukert, SEI, ESR…) |
+| `BatteryModels/src/tech/TechRegistry.h` | aiguillage | route chaque `tech` vers sa famille |
+| `BatteryModels/src/SocEkf.h` | **EKF d'état SoC** | filtre d'ordre 3 sur `[SoC, V1, V2]` |
+| `BatteryModels/src/RlsIdentifier.h` | **AFFRLS** | identification en ligne de `R0, R1, τ1` |
+| `CoulombsAh/src/CoulombsAh.h` | **intégrateur pur** | compteur Ah/µC à deux étages (`Ah_GD`) |
+| `BatteryKalman/src/BatteryKalman.h` | **EKF 2D** | `[C_hat, dC_dCycle]`, segments ancrés, garde croisée |
+| `BatteryLifePredictor/src/BatteryLifePredictor.h` | **usure/SOH/EOL** | Miner + rainflow, calendaire (SEI/PSoC), sulfatation |
+| `BatteryFusion/src/BatteryFusion.h` | **arbitre** | `EstimateArbiter` : médiane + MAD + masque de dépendances |
+
+### Formules mathématiques clés
+
+**Thévenin 2-RC** (`BatteryModelPhy.h`) :
+```
+V_terminal = OCV(SoC) + h + I·R0 + V1 + V2
+Vk(t)      = Vk·e^(−Δt/τk) + Rk·(1 − e^(−Δt/τk))·I    (τk = Rk·Ck)
+R0(T)      = R25 · exp( E_a/R · (1/T − 1/298) )        (Arrhenius si E_a_R > 0)
+```
+
+**Peukert** (`k_peukert`) : `C_eff(I) = C_nom · (I_ref/I)^(k−1)` — la capacité
+effective chute quand le courant monte.
+
+**Hystérésis** (`BatteryModelPhy.h`) :
+```
+1 état :  h → +h_max en charge, −h_max en décharge, τ = 1/γ
+2 états : h = h_ch + h_dis,  h_ch ∈ [0,+M_ch], h_dis ∈ [−M_dis,0]
+```
+
+**Nœud thermique** : `C_th·dT/dt = I²·R_tot − (T − T_amb)/R_th`.
+
+**PNGV** (capacité de bulk) : `C_b = C_nom·3600/ΔV_ocv`, `dV_cb/dt = −I/C_b`,
+`SoC = 1 − V_cb/ΔV_ocv`.
+
+**Shepherd/Tremblay** (OCV universel) :
+`E_OCV(s) = E0 − K/s + A·exp(−B·C_nom·(1−s))`.
+
+**Consensus (MAD)** (`BatteryFusion.h`) : médiane + MAD·1,4826 ; un estimateur
+est outlier si `|v − médiane| > k·MAD·1,4826`. Facteur 1,4826 ≈ σ sur loi normale
+(Rousseeuw & Croux 1993).
+
+**EKF** (`SocEkf.h`) : prédiction coulomb `s ← s + I·Δt/(3600·C)`, correction
+par `Vt = OCV(s) + I·R0 + V1 + V2`, gain `K = P·Hᵀ·(H·P·Hᵀ + R)⁻¹`.
+
 ## Récupérer le dépôt
 
 ```bash
