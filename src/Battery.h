@@ -83,14 +83,14 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.22"
+#define __BATTERY_H_VERSION__ "0.1.23"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
 // versions du README.md et dans le CHANGELOG.md — ensemble, avec le gitlink
 // du sous-module correspondant.
 #define BATTERY_PIN_COULOMBSAH           "3.1.1"
-#define BATTERY_PIN_BATTERYMODELS        "2.17.1"
+#define BATTERY_PIN_BATTERYMODELS        "2.17.2"
 #define BATTERY_PIN_BATTERYKALMAN        "2.5.0"
 #define BATTERY_PIN_BATTERYLIFEPREDICTOR "1.6.0"
 #define BATTERY_PIN_BATTERYFUSION        "1.1.0"

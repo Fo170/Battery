@@ -4,6 +4,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.23] — 2026-12-27 — pin BatteryModels 2.17.2 (réentrance + doc η)
+
+### Dépendance
+
+- `BatteryModels` **2.17.1 → 2.17.2** (gitlink + pin) : `getTechnologyName()`
+  réentrant (buffer par instance), renommage `_variableEfficiency` →
+  `_constantEfficiency` + doc η alignée.
+
+### Facade
+
+- Aucun changement de code (`src/Battery.h` : seul le pin/version changent).
+
 ## [0.1.22] — 2026-12-27 — robustesse (recherche de bugs)
 
 ### Corrigé
