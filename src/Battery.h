@@ -1,6 +1,6 @@
 /**
  * @file Battery.h
- * @brief Battery v0.1.17 — façade unifiée « tout type de batterie ».
+ * @brief Battery v0.1.18 — façade unifiée « tout type de batterie ».
  * @author FOURNET Olivier (olivier.fournet@free.fr)
  * @license GPL-3.0-only
  *
@@ -83,14 +83,14 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.17"
+#define __BATTERY_H_VERSION__ "0.1.18"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
 // versions du README.md et dans le CHANGELOG.md — ensemble, avec le gitlink
 // du sous-module correspondant.
 #define BATTERY_PIN_COULOMBSAH           "3.1.1"
-#define BATTERY_PIN_BATTERYMODELS        "2.16.0"
+#define BATTERY_PIN_BATTERYMODELS        "2.17.0"
 #define BATTERY_PIN_BATTERYKALMAN        "2.5.0"
 #define BATTERY_PIN_BATTERYLIFEPREDICTOR "1.6.0"
 #define BATTERY_PIN_BATTERYFUSION        "1.1.0"
@@ -540,6 +540,23 @@ public:
     }
     /** @return Le modèle PNGV est-il actif ? */
     bool isPngvOn() const { return _model.isPngvOn(); }
+
+    // ------------------------------------------------------------
+    // OCV universel Shepherd/Tremblay — v0.1.18
+    // ------------------------------------------------------------
+    /**
+     * @brief Remplace l'OCV par le modèle universel de Shepherd/Tremblay :
+     *        `E_OCV(s) = E0 − K/s + A·exp(−B·C_nom·(1−s))`. Toutes technologies.
+     * @param e0 V     — tension de référence
+     * @param k  V     — polarisation (chute de fin de décharge)
+     * @param a  V     — amplitude exponentielle (début de décharge)
+     * @param b  Ah⁻¹  — constante inverse de la zone exponentielle
+     */
+    void setOcvShepherd(float e0, float k, float a, float b) {
+        _model.setOcvShepherd(e0, k, a, b);
+    }
+    void clearOcvShepherd() { _model.clearOcvShepherd(); }
+    bool hasOcvShepherd() const { return _model.hasOcvShepherd(); }
 
     /**
      * @return Vitesse RELATIVE de croissance SEI (vieillissement calendaire) :

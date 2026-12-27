@@ -4,6 +4,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.18] — 2026-12-27 — OCV universel Shepherd/Tremblay
+
+### Ajouté
+
+- `setOcvShepherd(e0, k, a, b)` / `clearOcvShepherd()` / `hasOcvShepherd()` —
+  remplace l'OCV par le modèle universel `E_OCV = E0 − K/s + A·exp(−B·C_nom·(1−s))`,
+  valable pour **toutes** les technologies.
+- **Pin `BatteryModels` 2.16.0 → 2.17.0**.
+
+### Non-régression
+
+Désactivé par défaut : aucun impact tant que `setOcvShepherd()` n'est pas appelé.
+
 ## [0.1.17] — 2026-12-27 — modèle PNGV (SoC lisse + tension parallèle)
 
 ### Ajouté
