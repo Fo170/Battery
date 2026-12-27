@@ -210,6 +210,7 @@ Ce que fait `update()` — **dans cet ordre, qui est une contrainte** :
 | `capacityLearned()` | Ah | `C_hat` apprise par segments |
 | `capacityWear()` | Ah | capacité déduite de l'usure |
 | `capacityEnergy()` | Ah | capacité par bilan énergétique (ΔWh/ΔSoC) |
+| `capacityRelax()` | Ah | capacité par ancre de relaxation (repos → OCV) |
 | `capacityFused()` | Ah | résultat de l'arbitre (lecture seule, ne pilote rien) |
 | `soh()` / `wear()` | % / 0…1 | état de santé, usure totale |
 | `remainingLifeYears()` / `daysToEOL()` | années / jours | < 0 = non calculable |
@@ -443,7 +444,7 @@ l'exact contraire de la physique. Désormais `u = σ_V/(dV/dSoC)` mesuré sur un
 fenêtre **centrée** de ±5 points (`σ_V` = 5 mV/cellule, surchargeable par
 `BATTERYMODELS_LIFEPO4_OCV_SIGMA_V`).
 | Autodécharge + vieillissement ESR (supercap) | ✅ **v2.6.0** — 5 %/j (Q10=2), ESR ×2/+20 °C | `tech_Supercap_selfDischargePctPerDay`, `…_esrAgingFactor` |
-| **Analyse de relaxation** (τ1/τ2 après coupure) | ❌ (`SourceMask::RELAX` déclaré, **jamais produit**) | — |
+| **Analyse de relaxation** (τ1/τ2 après coupure) | ⚠️ **ancre de repos** ✅ (`capacityRelax()` — v0.1.21, OCV pur au repos → `C = ΔAh/ΔSoC`) ; l'ajustement fin de τ1/τ2 reste hors-ligne (HPPC) | `Battery::capacityRelax` |
 | **Énergie / SoE (Wh) / SoP** | ⚠️ **suivi d'énergie** ✅ (`energyWh()`, `energyAvailableWh()` — v0.1.16) ; **producteur `ENERGY` pour l'arbitre** ❌ (jamais produit) | `Battery::energyWh` / `energyAvailableWh` |
 | **Fusion OCV + RLS dans l'arbitre** | ❌ (`SourceMask::OCV`/`RLS` déclarés, jamais produits) | — |
 | **EKF conjoint** (SoC + C + R0 ensemble) | ❌ | — |
@@ -592,7 +593,7 @@ allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
 | 3 | **BatteryKalman** | 2.5.0 | `__BATTERYKALMAN_H_VERSION__` | SoC fusionné + capacité apprise (EKF 2D), segments ancrés, `SegmentValidator`, garde croisée | 1, 2 | sous-module |
 | 4 | **BatteryLifePredictor** | 1.6.0 | `__BATTERYLIFEPREDICTOR_H_VERSION__` | Usure calendaire + cycles (Miner, rainflow), SOH, EOL, sulfatation, accélération calendaire par techno | 1, 3 | sous-module |
 | 5 | **BatteryFusion** | 1.1.0 | `__BATTERYFUSION_H_VERSION__` | `EstimateArbiter` : médiane + MAD, masque de dépendances, `sigmaFloorRel` | 7 | sous-module |
-| 6 | **Battery** (façade) | 0.1.20 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
+| 6 | **Battery** (façade) | 0.1.21 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
 | 7 | **Statistiques-Arduino** | 1.0.0 | `__STATISTIQUES_H_VERSION__` | `Statistiques::median()`, `mad()` | — | **externe requise** |
 | 8 | **Persistance** | 1.0.1 | `__PERSISTANCE_H_VERSION__` | Sauvegarde EEPROM / FRAM / LittleFS | — | externe optionnelle |
 
@@ -681,13 +682,14 @@ détail en [« Plateformes »](#plateformes).
 
 ### Reste à faire
 
-1. **Arbitre à 3 sources** :
-   ✅ **Fait** (v0.1.20) : producteur **`ENERGY`** — `capacityEnergy()` =
-   `|ΔWh| / (V_nom·|ΔSoC|/100)` sur des segments de ±20 % de SoC, injecté dans
-   `resolveCapacity()` aux côtés de `C_hat` (COULOMB) et `C_wear` (WEAR). La MAD
-   est désormais discriminante.
-   ⬜ **Reste** : producteur **`RELAX`** (analyse de relaxation τ1/τ2 après
-   coupure) — encore aucun producteur.
+1. **Arbitre multi-sources** :
+   ✅ **Fait** (v0.1.20/v0.1.21) : producteurs **`ENERGY`** (`capacityEnergy()`
+   = `|ΔWh|/(V_nom·|ΔSoC|/100)`) et **`RELAX`** (`capacityRelax()` = ancre de
+   repos → OCV pur → `C = |ΔAh|/|ΔSoC|`). `resolveCapacity()` arbitre 4 sources :
+   `C_hat` (COULOMB) + `C_wear` (WEAR) + `C_energy` (ENERGY) + `C_relax` (RELAX).
+   La MAD est pleinement discriminante.
+   ⬜ **Reste (mineur)** : l'ajustement fin de τ1/τ2 (HPPC hors-ligne) n'est pas
+   branché — l'ancre de repos suffit pour le producteur RELAX.
 2. **Brancher le reste** :
    ✅ **Fait** (v0.1.13 / BatteryLifePredictor 1.6.0) : `techSeiRate` ⇒
    calendaire (lithium), `tech_Pb_psocFactor`/`tech_Pb_corrosionRate` ⇒ usure

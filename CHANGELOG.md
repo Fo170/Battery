@@ -4,6 +4,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.21] — 2026-12-27 — producteur RELAX (ancre de relaxation)
+
+### Ajouté
+
+- `capacityRelax()` : capacité par **ancre de relaxation** — détecte le repos
+  (`|I| < C/100` pendant ≥ 5 min), ancre le SoC sur l'**OCV pur** (`ocvToSoc`),
+  puis `C = |ΔAh| / |ΔSoC|` entre deux ancres espacées de ≥ 20 %.
+- `resolveCapacity()` arbitre désormais **4 sources** : `C_hat` (COULOMB),
+  `C_wear` (WEAR), `C_energy` (ENERGY) **et** `C_relax` (RELAX).
+
+L'ancre de relaxation est **indépendante du Kalman** : elle lit l'OCV au repos,
+sans feedback coulomb — c'est le pendant en ligne de l'extraction HPPC hors-ligne.
+
 ## [0.1.20] — 2026-12-27 — arbitre de capacité à 3 sources (bilan énergétique)
 
 ### Ajouté

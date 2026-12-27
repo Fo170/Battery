@@ -1,6 +1,6 @@
 /**
  * @file Battery.h
- * @brief Battery v0.1.20 — façade unifiée « tout type de batterie ».
+ * @brief Battery v0.1.21 — façade unifiée « tout type de batterie ».
  * @author FOURNET Olivier (olivier.fournet@free.fr)
  * @license GPL-3.0-only
  *
@@ -83,7 +83,7 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.20"
+#define __BATTERY_H_VERSION__ "0.1.21"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
@@ -122,6 +122,18 @@
 #endif
 #ifndef BATTERY_CONF_ENERGY
 #define BATTERY_CONF_ENERGY 0.45f     // crédibilité a priori de C_energy (bilan Wh)
+#endif
+#ifndef BATTERY_CONF_RELAX
+#define BATTERY_CONF_RELAX 0.65f      // crédibilité a priori de C_relax (ancre de repos)
+#endif
+#ifndef BATTERY_RELAX_I_MAX
+#define BATTERY_RELAX_I_MAX 0.0f      // courant max « repos » (A) ; 0 = C_nom/100 auto
+#endif
+#ifndef BATTERY_RELAX_MIN_MS
+#define BATTERY_RELAX_MIN_MS 300000   // repos minimal (ms) pour une ancre relaxée (5 min)
+#endif
+#ifndef BATTERY_RELAX_DELTA_SOC
+#define BATTERY_RELAX_DELTA_SOC 20.0f // ΔSoC (%) entre deux ancres pour fermer un segment
 #endif
 #ifndef BATTERY_LIFE_CHUNK_S
 #define BATTERY_LIFE_CHUNK_S 3600.0f  // pas maximal d'un appel au prédicteur (1 h)
@@ -334,6 +346,37 @@ public:
                     _energyCap = fabsf(_segWh) / (vNom * (fabsf(dSoc) / 100.0f));
                 _segWh = 0.0f;
                 _segSocStart = soc();
+            }
+        }
+
+        // 2quater. Ancre de RELAXATION (v0.1.21) : un repos prolongé (I ≈ 0)
+        //          fait relaxer la tension vers l'OCV — une ancre de SoC de haute
+        //          qualité, INDÉPENDANTE du Kalman (OCV pur, pas de feedback
+        //          coulomb). Deux ancres espacées donnent C = |ΔAh| / |ΔSoC|.
+        {
+            const float iRestMax = (BATTERY_RELAX_I_MAX > 0.0f)
+                ? BATTERY_RELAX_I_MAX
+                : _model.getNominalCapacity() / 100.0f;   // C/100 par défaut
+            if (fabsf(current) < iRestMax) {
+                _relaxMs += (uint32_t)(dt_s * 1000.0f);
+            } else {
+                _relaxMs = 0;
+            }
+            if (_relaxMs >= BATTERY_RELAX_MIN_MS && !_relaxAnchored) {
+                _relaxLastSoc = _model.ocvToSoc(voltage, temperature);
+                _relaxLastAh  = _coulomb.getAhNet();
+                _relaxAnchored = true;
+                _relaxMs = 0;
+            }
+            if (_relaxAnchored && _relaxMs >= BATTERY_RELAX_MIN_MS) {
+                const float dSoc = _model.ocvToSoc(voltage, temperature) - _relaxLastSoc;
+                if (fabsf(dSoc) >= BATTERY_RELAX_DELTA_SOC) {
+                    const float dAh = _coulomb.getAhNet() - _relaxLastAh;
+                    if (fabsf(dSoc) > 0.01f)
+                        _relaxCap = fabsf(dAh) / (fabsf(dSoc) / 100.0f);
+                    _relaxAnchored = false;
+                    _relaxMs = 0;
+                }
             }
         }
 
@@ -823,6 +866,8 @@ public:
     float capacityWear() const { return _lifeReady ? _life.getCapacityCurrent() : 0.0f; }
     /** @return Capacité par bilan énergétique (Ah) ; 0 = pas encore de segment fermé */
     float capacityEnergy() const { return _energyCap; }
+    /** @return Capacité par ancre de relaxation (Ah) ; 0 = pas encore deux ancres */
+    float capacityRelax() const { return _relaxCap; }
     /** @return Capacité arbitrée (Ah) — lecture seule, ne pilote RIEN */
     float capacityFused() const { return _fusion.value; }
     /** @return Confiance de l'arbitrage (0…1) */
@@ -929,6 +974,12 @@ private:
     float        _segWh        = 0.0f;         // ΔWh accumulé depuis le début du segment
     float        _segSocStart  = NAN;          // SoC (%) au début du segment (NAN = init)
     float        _energyCap    = 0.0f;         // C_energy estimée (Ah), 0 = pas encore
+    // Ancre de relaxation (v0.1.21) — 4ᵉ source de capacité (RELAX).
+    uint32_t     _relaxMs      = 0;            // durée de repos courante (ms)
+    bool         _relaxAnchored = false;       // une ancre relaxée est-elle enregistrée ?
+    float        _relaxLastSoc = 0.0f;         // SoC OCV (%) à la dernière ancre
+    float        _relaxLastAh  = 0.0f;         // Ah coulomb à la dernière ancre
+    float        _relaxCap     = 0.0f;         // C_relax (Ah), 0 = pas encore
     bool         _eoc          = false;        // fin de charge nickel (v0.1.10)
     float        _vPrev        = 0.0f;         // échantillon précédent (pente)
     float        _tPrev        = 0.0f;
@@ -1050,6 +1101,12 @@ private:
         // la tension → indépendante de C_hat (ΔAh/ΔSoC) et C_wear (usure).
         if (isfinite(_energyCap) && _energyCap > BATTERY_CAPACITY_MIN_AH)
             _arbiter.add(_energyCap, BATTERY_CONF_ENERGY, SourceMask::ENERGY);
+
+        // 4ᵉ source (v0.1.21) : capacité par ANCRE DE RELAXATION (repos → OCV
+        // pur, C = ΔAh/ΔSoC entre deux ancres). Indépendante du Kalman (pas de
+        // feedback coulomb sur le SoC d'ancre).
+        if (isfinite(_relaxCap) && _relaxCap > BATTERY_CAPACITY_MIN_AH)
+            _arbiter.add(_relaxCap, BATTERY_CONF_RELAX, SourceMask::RELAX);
 
         return _arbiter.resolve(BATTERY_FUSION_K, 0, BATTERY_FUSION_SIGMA_FLOOR_REL);
     }
