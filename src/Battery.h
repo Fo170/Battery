@@ -83,16 +83,16 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.25"
+#define __BATTERY_H_VERSION__ "0.1.26"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
 // versions du README.md et dans le CHANGELOG.md — ensemble, avec le gitlink
 // du sous-module correspondant.
-#define BATTERY_PIN_COULOMBSAH           "3.1.1"
+#define BATTERY_PIN_COULOMBSAH           "3.1.2"
 #define BATTERY_PIN_BATTERYMODELS        "2.17.2"
-#define BATTERY_PIN_BATTERYKALMAN        "2.5.0"
-#define BATTERY_PIN_BATTERYLIFEPREDICTOR "1.6.0"
+#define BATTERY_PIN_BATTERYKALMAN        "2.5.1"
+#define BATTERY_PIN_BATTERYLIFEPREDICTOR "1.6.1"
 #define BATTERY_PIN_BATTERYFUSION        "1.1.0"
 
 // ── Réglages par défaut (surchargeables par #define avant #include) ─────────
@@ -395,7 +395,14 @@ public:
                 : max(_model.getNominalCapacity() / 100.0f, 0.01f);   // C/100, plancher 10 mA (auto-détection)
             if (fabsf(current) < iRestMax) {
                 const float ms = dt_s * 1000.0f;
-                if (ms < 4294967295.0f) _relaxMs += (uint32_t)ms;   // garde : cast float→uint32 UB sinon
+                if (ms < 4294967295.0f) {
+                    const uint32_t inc  = (uint32_t)ms;
+                    const uint32_t cap  = (uint32_t)BATTERY_RELAX_MIN_MS;
+                    // Saturé au seuil de déclenchement : au-delà de 5 min de repos,
+                    // le compteur ne sert plus — évite le wrap uint32 sur un repos
+                    // très long (segment jamais fermé).
+                    _relaxMs = (inc >= cap) ? cap : min(_relaxMs + inc, cap);
+                }
             } else {
                 _relaxMs = 0;
             }

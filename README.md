@@ -90,10 +90,10 @@ Battery/
 ├── examples/BasicBattery/  exemple compilable (.ino + son platformio.ini)
 ├── platformio.ini         harnais : compile la façade + les 5 sous-modules
 ├── lib_deps.ini           catalogue des pins, à recopier dans un projet
-├── CoulombsAh/            sous-module → Fo170/CoulombsAh        @ v3.1.1
+├── CoulombsAh/            sous-module → Fo170/CoulombsAh        @ v3.1.2
 ├── BatteryModels/         sous-module → Fo170/BatteryModels     @ v2.17.2
-├── BatteryKalman/         sous-module → Fo170/BatteryKalman     @ v2.5.0
-├── BatteryLifePredictor/  sous-module → Fo170/BatteryLifePredictor @ v1.6.0
+├── BatteryKalman/         sous-module → Fo170/BatteryKalman     @ v2.5.1
+├── BatteryLifePredictor/  sous-module → Fo170/BatteryLifePredictor @ v1.6.1
 ├── BatteryFusion/         sous-module → Fo170/BatteryFusion     @ v1.1.0
 ├── test/                  test natif de fumée (mock Arduino.h + smoke_battery)
 ├── .gitmodules  .gitignore  LICENSE
@@ -237,12 +237,12 @@ de vérité par librairie** :
 
 ```cpp
 #define __BATTERYMODELS_H_VERSION__          "2.17.2"   // BatteryModelsCore.h
-#define __BATTERYKALMAN_H_VERSION__          "2.5.0"   // BatteryKalman.h
-#define __BATTERYLIFEPREDICTOR_H_VERSION__   "1.6.0"   // BatteryLifePredictor.h
-#define __COULOMBSAH_H_VERSION__             "3.1.1"   // CoulombsAh.h
+#define __BATTERYKALMAN_H_VERSION__          "2.5.1"   // BatteryKalman.h
+#define __BATTERYLIFEPREDICTOR_H_VERSION__   "1.6.1"   // BatteryLifePredictor.h
+#define __COULOMBSAH_H_VERSION__             "3.1.2"   // CoulombsAh.h
 #define __BATTERYFUSION_H_VERSION__          "1.1.0"   // BatteryFusion.h
 #define __STATISTIQUES_H_VERSION__           "1.0.0"   // Statistiques.h (externe)
-#define __BATTERY_H_VERSION__                "0.1.25"   // Battery.h (façade)
+#define __BATTERY_H_VERSION__                "0.1.26"   // Battery.h (façade)
 ```
 
 ⚠️ `__COULOMBSAH_H_VERSION__` et non `__COULOMB_H_VERSION__` : ce dernier
@@ -489,10 +489,10 @@ Attendu :
 Dependency Graph
 |-- Statistiques @ 1.0.0+sha.d15f2ea
 |-- src
-|-- CoulombsAh @ 3.1.1
+|-- CoulombsAh @ 3.1.2
 |-- BatteryModels @ 2.17.2
-|-- BatteryKalman @ 2.5.0
-|-- BatteryLifePredictor @ 1.6.0
+|-- BatteryKalman @ 2.5.1
+|-- BatteryLifePredictor @ 1.6.1
 |-- BatteryFusion @ 1.1.0
 ```
 
@@ -594,7 +594,7 @@ faut d'abord CoulombsAh 3.1.1 (`platforms` + `printDebug`).
 
 ## Récapitulatif — fiche technique
 
-**Workspace `Fo170/Battery` v0.1.25** — conteneur git (branche `main`) +
+**Workspace `Fo170/Battery` v0.1.26** — conteneur git (branche `main`) +
 façade `src/Battery.h`. Licence **GPL-3.0-only**. Header-only, C++11, zéro
 allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
 
@@ -603,11 +603,11 @@ allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
 | # | Lib | Ver. | Macro de version | Rôle en une ligne | Dépend de | Origine |
 |---|---|---|---|---|---|---|
 | 1 | **BatteryModels** | 2.17.2 | `__BATTERYMODELS_H_VERSION__` | Modèle physique : 20 technos, OCV (table/cubique/Shepherd), Thévenin, thermique, hystérésis (1/2 états), 2ᵉ RC, gassing, PNGV, Peukert/η, AFFRLS, `SocEkf` | — | sous-module |
-| 2 | **CoulombsAh** | 3.1.1 | `__COULOMBSAH_H_VERSION__` | Intégrateur **pur** : compte Ah/C/µC à deux étages, compteurs bruts chg/dis | — | sous-module |
-| 3 | **BatteryKalman** | 2.5.0 | `__BATTERYKALMAN_H_VERSION__` | SoC fusionné + capacité apprise (EKF 2D), segments ancrés, `SegmentValidator`, garde croisée | 1, 2 | sous-module |
-| 4 | **BatteryLifePredictor** | 1.6.0 | `__BATTERYLIFEPREDICTOR_H_VERSION__` | Usure calendaire + cycles (Miner, rainflow), SOH, EOL, sulfatation, accélération calendaire par techno | 1, 3 | sous-module |
+| 2 | **CoulombsAh** | 3.1.2 | `__COULOMBSAH_H_VERSION__` | Intégrateur **pur** : compte Ah/C/µC à deux étages, compteurs bruts chg/dis | — | sous-module |
+| 3 | **BatteryKalman** | 2.5.1 | `__BATTERYKALMAN_H_VERSION__` | SoC fusionné + capacité apprise (EKF 2D), segments ancrés, `SegmentValidator`, garde croisée | 1, 2 | sous-module |
+| 4 | **BatteryLifePredictor** | 1.6.1 | `__BATTERYLIFEPREDICTOR_H_VERSION__` | Usure calendaire + cycles (Miner, rainflow), SOH, EOL, sulfatation, accélération calendaire par techno | 1, 3 | sous-module |
 | 5 | **BatteryFusion** | 1.1.0 | `__BATTERYFUSION_H_VERSION__` | `EstimateArbiter` : médiane + MAD, masque de dépendances, `sigmaFloorRel` | 7 | sous-module |
-| 6 | **Battery** (façade) | 0.1.25 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
+| 6 | **Battery** (façade) | 0.1.26 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
 | 7 | **Statistiques-Arduino** | 1.0.0 | `__STATISTIQUES_H_VERSION__` | `Statistiques::median()`, `mad()` | — | **externe requise** |
 | 8 | **Persistance** | 1.0.1 | `__PERSISTANCE_H_VERSION__` | Sauvegarde EEPROM / FRAM / LittleFS | — | externe optionnelle |
 

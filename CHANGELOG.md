@@ -4,6 +4,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.26] — 2026-12-27 — pins des correctifs du cycle 2
+
+### Corrigé
+
+- `update()` — `_relaxMs` saturé à `BATTERY_RELAX_MIN_MS` (évite le wrap uint32
+  sur un repos très long où le segment n'est jamais fermé).
+
+### Dépendances
+
+- `CoulombsAh` **3.1.1 → 3.1.2** (débordements int64).
+- `BatteryKalman` **2.5.0 → 2.5.1** (garde pointeurs nuls).
+- `BatteryLifePredictor` **1.6.0 → 1.6.1** (signe Arrhenius, version, division, cast).
+
 ## [0.1.25] — 2026-12-27 — modèle PNGV activé par défaut
 
 ### Modifié
