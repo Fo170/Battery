@@ -4,6 +4,27 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.22] — 2026-12-27 — robustesse (recherche de bugs)
+
+### Corrigé
+
+- `update()` — ancre de relaxation : `_relaxMs += (uint32_t)(dt_s*1000)` pouvait
+  être un **cast float→uint32 non borné** (UB si `dt_s > ~49 j`). Garde ajoutée
+  (`ms < 4294967295.0f` avant cast).
+- `update()` — ancre de relaxation **morte en auto-détection** : `iRestMax =
+  C_nom/100 = 0` ⇒ `fabsf(current) < 0` jamais vrai. Plancher absolu de **10 mA**
+  ajouté (`max(C_nom/100, 0.01f)`).
+- `platformio.ini` — `test/` contient un mock `Arduino.h` (harnais hôte) que LDF
+  découvrait comme librairie (`-Itest` AVANT le framework) et qui **masquait le
+  vrai `<Arduino.h>`** → échec des 7 cibles. Exclu via `lib_ignore = test`.
+- Pin `BATTERY_PIN_BATTERYMODELS` → **2.17.1** (correctifs de robustesse du
+  modèle physique : div. par zéro thermique, gardes `isfinite` hystérésis,
+  validation `setOcvShepherd`).
+
+### Dépendance
+
+- `BatteryModels` **2.17.0 → 2.17.1** (gitlink + pin).
+
 ## [0.1.21] — 2026-12-27 — producteur RELAX (ancre de relaxation)
 
 ### Ajouté
