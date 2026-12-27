@@ -1,6 +1,6 @@
 /**
  * @file Battery.h
- * @brief Battery v0.1.10 — façade unifiée « tout type de batterie ».
+ * @brief Battery v0.1.13 — façade unifiée « tout type de batterie ».
  * @author FOURNET Olivier (olivier.fournet@free.fr)
  * @license GPL-3.0-only
  *
@@ -12,9 +12,9 @@
  * qui les câble. Aucun algorithme n'est réimplémenté ici :
  *
  *     CoulombsAh           3.1.1  intégrateur PUR (compte, ne modélise rien)
- *     BatteryModels        2.11.0  modèle physique, 20 technologies
- *     BatteryKalman        2.4.1  SoC fusionné + capacité apprise (EKF 2D)
- *     BatteryLifePredictor 1.5.1  usure, SOH, fin de vie
+ *     BatteryModels        2.13.0  modèle physique, 20 technologies
+ *     BatteryKalman        2.5.0  SoC fusionné + capacité apprise (EKF 2D)
+ *     BatteryLifePredictor 1.6.0  usure, SOH, fin de vie
  *     BatteryFusion        1.1.0  arbitrage d'estimations (médiane + MAD)
  *
  * Dépendance EXTERNE (pas un sous-module de ce dépôt) : `Statistiques-Arduino`
@@ -83,16 +83,16 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.12"
+#define __BATTERY_H_VERSION__ "0.1.13"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
 // versions du README.md et dans le CHANGELOG.md — ensemble, avec le gitlink
 // du sous-module correspondant.
 #define BATTERY_PIN_COULOMBSAH           "3.1.1"
-#define BATTERY_PIN_BATTERYMODELS        "2.11.0"
-#define BATTERY_PIN_BATTERYKALMAN        "2.4.1"
-#define BATTERY_PIN_BATTERYLIFEPREDICTOR "1.5.1"
+#define BATTERY_PIN_BATTERYMODELS        "2.13.0"
+#define BATTERY_PIN_BATTERYKALMAN        "2.5.0"
+#define BATTERY_PIN_BATTERYLIFEPREDICTOR "1.6.0"
 #define BATTERY_PIN_BATTERYFUSION        "1.1.0"
 
 // ── Réglages par défaut (surchargeables par #define avant #include) ─────────
@@ -687,14 +687,24 @@ public:
     bool capacityFusedValid() const { return _fusion.valid; }
 
     /**
-     * @return État de santé (%) = capacité courante / capacité neuve ;
-     *         **−1** si le prédicteur de vie est inactif (`isLifeReady() == false`)
+     * @return État de santé (%) ; **−1** si le prédicteur de vie est inactif
+     *         (`isLifeReady() == false`)
+     *
+     * v0.1.13 — SOH publié = **min(capacité, ESR)** quand l'ESR est mesurée et
+     * exploitable (lithium, supercondensateur) : une batterie peut garder sa
+     * capacité tout en perdant sa résistance — l'ESR est souvent le facteur qui
+     * dégrade en premier. Sans ESR, le SOH reste celui de la capacité.
      *
      * ⚠️ À ne pas confondre avec `life().getSOH()` qui, dans ce même cas,
      *    retourne **100** (`BatteryLifePredictor.h:692`) — une valeur qui se
      *    lirait « batterie neuve ». La façade renvoie −1 précisément pour ça.
      */
-    float soh() const { return _lifeReady ? _life.getSOH() : -1.0f; }
+    float soh() const {
+        if (!_lifeReady) return -1.0f;
+        const float sCap = _life.getSOH();
+        const float sEsr = sohFromEsr();   // -1 si non mesurée ou techno non-ESR
+        return (sEsr >= 0.0f && sEsr < sCap) ? sEsr : sCap;
+    }
     /** @return Usure totale (0…1) = initiale + calendaire + cycles */
     float wear() const { return _lifeReady ? _life.wearTotal() : -1.0f; }
     /** @return Vie résiduelle estimée (années) ; < 0 = non calculable */

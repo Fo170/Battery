@@ -4,6 +4,26 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.13] — 2026-12-27 — briques non branchées : SEI, PSoC/corrosion, SOH ESR
+
+### Modifié
+
+- **Pin `BatteryLifePredictor` 1.5.1 → 1.6.0** : `calendarAcceleration()` — le
+  vieillissement **calendaire** dépend désormais de la technologie (SEI `f(T,SoC)`
+  pour le lithium, PSoC × corrosion pour le plomb) au lieu du plancher Q10
+  (température seule).
+- **`soh()`** publie maintenant **min(capacité, ESR)** quand l'ESR est mesurée
+  (lithium, supercondensateur) : une batterie peut garder sa capacité tout en
+  perdant sa résistance — `setMeasuredEsr()` alimente enfin le SOH publié.
+
+### Corrigé
+
+- **Pins `BatteryModels` et `BatteryKalman` périmés** : les macros
+  `BATTERY_PIN_BATTERYMODELS` (`2.11.0`) et `BATTERY_PIN_BATTERYKALMAN` (`2.4.1`)
+  n'avaient pas suivi les gitlinks (2.13.0 / 2.5.0) → `batteryVersionsMatch()`
+  retournait `false`. Réalignées sur **2.13.0** / **2.5.0**. L'en-tête de
+  `Battery.h` (« v0.1.10 ») est aussi remis à jour.
+
 ## [0.1.12] — 2026-12-27 — incertitude d'ancre par technologie
 
 ### Modifié

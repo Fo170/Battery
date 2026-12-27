@@ -25,7 +25,7 @@ jeu de versions est déclaré), puis dans `BatteryModelsAlgorithms`.
 | `BatteryModels` | **2.13.0** | Modèles physiques : OCV (tables + cubique), Thévenin, thermique (Arrhenius), hystérésis, 2ᵉ RC, gassing, Peukert/η, AFFRLS (`RlsIdentifier`), EKF d'état (`SocEkf`) | — |
 | `CoulombsAh` | **3.1.1** | Intégrateur **pur** : comptage coulombs (C) et ampères-heures (Ah) à deux étages, compteurs bruts chargé/déchargé. **Ni** Peukert, **ni** η, **ni** SoC (politiques du projet) | — |
 | `BatteryKalman` | **2.5.0** | Filtre de Kalman étendu 2D (capacité + vieillissement), phases Bootstrap → Tracking, `SegmentValidator`, garde croisée sur la capacité publiée, Peukert sur la conversion Ah→SoC, incertitude d'ancre **par technologie** | BatteryModels, CoulombsAh |
-| `BatteryLifePredictor` | **1.5.1** | Prédiction de vie : usure calendaire + cycles (Rainflow), EFC, SOH, EOL, sulfatation, `setWearInit()` | BatteryModels, BatteryKalman |
+| `BatteryLifePredictor` | **1.6.0** | Prédiction de vie : usure calendaire + cycles (Rainflow), EFC, SOH, EOL, sulfatation, `setWearInit()`, accélération calendaire par technologie (SEI/PSoC/corrosion) | BatteryModels, BatteryKalman |
 | `BatteryFusion` | **1.1.0** | Arbitrage d'estimations multiples : médiane + MAD, masque de dépendances, `sigmaFloorRel` | Statistiques-Arduino |
 
 ⚠️ Les dépendances indiquées sont celles du **code** (`#include` réels des
@@ -91,9 +91,9 @@ Battery/
 ├── platformio.ini         harnais : compile la façade + les 5 sous-modules
 ├── lib_deps.ini           catalogue des pins, à recopier dans un projet
 ├── CoulombsAh/            sous-module → Fo170/CoulombsAh        @ v3.1.1
-├── BatteryModels/         sous-module → Fo170/BatteryModels     @ v2.11.0
+├── BatteryModels/         sous-module → Fo170/BatteryModels     @ v2.13.0
 ├── BatteryKalman/         sous-module → Fo170/BatteryKalman     @ v2.5.0
-├── BatteryLifePredictor/  sous-module → Fo170/BatteryLifePredictor @ v1.5.1
+├── BatteryLifePredictor/  sous-module → Fo170/BatteryLifePredictor @ v1.6.0
 ├── BatteryFusion/         sous-module → Fo170/BatteryFusion     @ v1.1.0
 ├── .gitmodules  .gitignore  LICENSE
 ├── README.md
@@ -183,7 +183,7 @@ de vérité par librairie** :
 ```cpp
 #define __BATTERYMODELS_H_VERSION__          "2.13.0"   // BatteryModelsCore.h
 #define __BATTERYKALMAN_H_VERSION__          "2.5.0"   // BatteryKalman.h
-#define __BATTERYLIFEPREDICTOR_H_VERSION__   "1.5.1"   // BatteryLifePredictor.h
+#define __BATTERYLIFEPREDICTOR_H_VERSION__   "1.6.0"   // BatteryLifePredictor.h
 #define __COULOMBSAH_H_VERSION__             "3.1.1"   // CoulombsAh.h
 #define __BATTERYFUSION_H_VERSION__          "1.1.0"   // BatteryFusion.h
 #define __STATISTIQUES_H_VERSION__           "1.0.0"   // Statistiques.h (externe)
@@ -436,7 +436,7 @@ Dependency Graph
 |-- CoulombsAh @ 3.1.1
 |-- BatteryModels @ 2.13.0
 |-- BatteryKalman @ 2.5.0
-|-- BatteryLifePredictor @ 1.5.1
+|-- BatteryLifePredictor @ 1.6.0
 |-- BatteryFusion @ 1.1.0
 ```
 
@@ -467,7 +467,7 @@ lib_deps =
     https://github.com/Fo170/CoulombsAh@3.1.1
     https://github.com/Fo170/BatteryModels@2.13.0
     https://github.com/Fo170/BatteryKalman@2.5.0
-    https://github.com/Fo170/BatteryLifePredictor@1.5.1
+    https://github.com/Fo170/BatteryLifePredictor@1.6.0
     https://github.com/Fo170/BatteryFusion@1.1.0
     https://github.com/Fo170/Statistiques-Arduino@1.0.0
     ; optionnel, si le projet persiste les états :
@@ -499,7 +499,7 @@ lib_deps =
     https://github.com/Fo170/CoulombsAh@3.1.1
     https://github.com/Fo170/BatteryModels@2.13.0
     https://github.com/Fo170/BatteryKalman@2.5.0
-    https://github.com/Fo170/BatteryLifePredictor@1.5.1
+    https://github.com/Fo170/BatteryLifePredictor@1.6.0
     https://github.com/Fo170/BatteryFusion@1.1.0
     https://github.com/Fo170/Statistiques-Arduino@1.0.0
 
@@ -537,9 +537,9 @@ allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
 | 1 | **BatteryModels** | 2.13.0 | `__BATTERYMODELS_H_VERSION__` | Modèle physique : 20 technos, OCV, Thévenin, thermique, hystérésis, 2ᵉ RC, gassing, Peukert/η, AFFRLS, `SocEkf` | — | sous-module |
 | 2 | **CoulombsAh** | 3.1.1 | `__COULOMBSAH_H_VERSION__` | Intégrateur **pur** : compte Ah/C/µC à deux étages, compteurs bruts chg/dis | — | sous-module |
 | 3 | **BatteryKalman** | 2.5.0 | `__BATTERYKALMAN_H_VERSION__` | SoC fusionné + capacité apprise (EKF 2D), segments ancrés, `SegmentValidator`, garde croisée | 1, 2 | sous-module |
-| 4 | **BatteryLifePredictor** | 1.5.1 | `__BATTERYLIFEPREDICTOR_H_VERSION__` | Usure calendaire + cycles (Miner, rainflow), SOH, EOL, sulfatation | 1, 3 | sous-module |
+| 4 | **BatteryLifePredictor** | 1.6.0 | `__BATTERYLIFEPREDICTOR_H_VERSION__` | Usure calendaire + cycles (Miner, rainflow), SOH, EOL, sulfatation, accélération calendaire par techno | 1, 3 | sous-module |
 | 5 | **BatteryFusion** | 1.1.0 | `__BATTERYFUSION_H_VERSION__` | `EstimateArbiter` : médiane + MAD, masque de dépendances, `sigmaFloorRel` | 7 | sous-module |
-| 6 | **Battery** (façade) | 0.1.10 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
+| 6 | **Battery** (façade) | 0.1.13 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
 | 7 | **Statistiques-Arduino** | 1.0.0 | `__STATISTIQUES_H_VERSION__` | `Statistiques::median()`, `mad()` | — | **externe requise** |
 | 8 | **Persistance** | 1.0.1 | `__PERSISTANCE_H_VERSION__` | Sauvegarde EEPROM / FRAM / LittleFS | — | externe optionnelle |
 
@@ -632,10 +632,11 @@ détail en [« Plateformes »](#plateformes).
    déclarés dans `BatteryFusion` mais **aucun producteur** — avec 2 estimations
    la MAD ne rejette rien (moyenne pondérée, pas arbitrage). `tech_Supercap_energyWh()`
    (v2.11.0) est le premier pas vers le producteur `ENERGY`.
-2. **Brancher le reste** : `techSeiRate` ⇒ vieillissement calendaire de
-   `BatteryLifePredictor` (aujourd'hui T seule),
-   `tech_LiIon_sohFromEsr`/`tech_Supercap_isEol` ⇒ SOH publié,
-   `tech_Pb_psocFactor`/`tech_Pb_corrosionRate` ⇒ usure.
+2. **Brancher le reste** :
+   ✅ **Fait** (v0.1.13 / BatteryLifePredictor 1.6.0) : `techSeiRate` ⇒
+   calendaire (lithium), `tech_Pb_psocFactor`/`tech_Pb_corrosionRate` ⇒ usure
+   (plomb), `tech_LiIon_sohFromEsr`/`tech_Supercap_isEol` ⇒ SOH publié
+   (`soh()` = min(capacité, ESR)).
    ✅ **Fait** : `u_ancre` ⇒ `SegmentValidator` + `R_ancre` (v2.13.0 / v2.5.0 /
    v0.1.12).
 3. **Alkaline** — primaire **non rechargeable** → **hors périmètre par décision** :
