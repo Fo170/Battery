@@ -4,6 +4,45 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.12] — 2026-12-27 — incertitude d'ancre par technologie
+
+### Modifié
+
+- **Pin `BatteryModels` 2.12.0 → 2.13.0** : `techOcvAnchorUncertaintyPct(tech, V_cell)`,
+  `BatteryModel::ocvAnchorUncertaintyPct(V_cell)` ; **corrigé** —
+  `tech_LiFePO4_ocvAnchorUncertaintyPct()` était **inversée**.
+- **Pin `BatteryKalman` 2.4.1 → 2.5.0** : `anchorSoCUncertaintyPct(kind)`,
+  `anchorCapacitySigmaPct()`, `anchorCapacityVariancePct()`.
+
+### Ajouté
+
+- **`anchorUncertaintyPct()`** — ce que vaut une ancre **OCV** pour cette
+  batterie, maintenant, en **points de SoC**.
+
+### Pourquoi
+
+Le filtre apprend la capacité en fermant des segments entre deux ancres :
+`C = dAh / (dSoC/100)`. Tout le poids de cette mesure repose sur l'ancre — et
+l'incertitude de l'ancre était une **constante par nature d'ancre** (±1 point
+pour un repos long), qui **ignorait la chimie** :
+
+| Techno | Ancre OCV avant | après |
+|---|---|---|
+| plomb, Li-ion, LTO, supercap | 1 point | 1 point (inchangé) |
+| **LiFePO4 sur son plateau** | 1 point | **2,5 points** |
+| **LiFePO4 en zone pentue** | 1 point | **1 point** (0,3 mesuré, la base reprend) |
+| **NiFe / sodium** | 1 point | **15 / 10 points** |
+
+### Corrigé au passage — une brique inversée
+
+`tech_LiFePO4_ocvAnchorUncertaintyPct()` valait `100·(1 − plateauConfidence)`,
+et `plateauConfidence` récompense une pente **faible** : le plateau recevait
+29 points (par chance plausible) et la zone **pentue 75 à 80** — l'exact
+contraire de la physique, où une courbe raide donne une bien meilleure
+résolution en tension. Elle vaut désormais `u = σ_V/(dV/dSoC)`, pente mesurée
+sur une fenêtre **centrée** de ±5 points (`σ_V` = 5 mV/cellule).
+`plateauConfidence` reste le **détecteur de plateau** qu'elle a toujours mesuré.
+
 ## [0.1.11] — 2026-12-27 — étape LTO
 
 ### Modifié

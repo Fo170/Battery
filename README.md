@@ -22,9 +22,9 @@ jeu de versions est déclaré), puis dans `BatteryModelsAlgorithms`.
 
 | Librairie | Version | Rôle | Dépend de |
 |---|---|---|---|
-| `BatteryModels` | **2.11.0** | Modèles physiques : OCV (tables + cubique), Thévenin, thermique (Arrhenius), hystérésis, 2ᵉ RC, gassing, Peukert/η, AFFRLS (`RlsIdentifier`), EKF d'état (`SocEkf`) | — |
+| `BatteryModels` | **2.13.0** | Modèles physiques : OCV (tables + cubique), Thévenin, thermique (Arrhenius), hystérésis, 2ᵉ RC, gassing, Peukert/η, AFFRLS (`RlsIdentifier`), EKF d'état (`SocEkf`) | — |
 | `CoulombsAh` | **3.1.1** | Intégrateur **pur** : comptage coulombs (C) et ampères-heures (Ah) à deux étages, compteurs bruts chargé/déchargé. **Ni** Peukert, **ni** η, **ni** SoC (politiques du projet) | — |
-| `BatteryKalman` | **2.4.1** | Filtre de Kalman étendu 2D (capacité + vieillissement), phases Bootstrap → Tracking, `SegmentValidator`, garde croisée sur la capacité publiée, Peukert sur la conversion Ah→SoC | BatteryModels, CoulombsAh |
+| `BatteryKalman` | **2.5.0** | Filtre de Kalman étendu 2D (capacité + vieillissement), phases Bootstrap → Tracking, `SegmentValidator`, garde croisée sur la capacité publiée, Peukert sur la conversion Ah→SoC, incertitude d'ancre **par technologie** | BatteryModels, CoulombsAh |
 | `BatteryLifePredictor` | **1.5.1** | Prédiction de vie : usure calendaire + cycles (Rainflow), EFC, SOH, EOL, sulfatation, `setWearInit()` | BatteryModels, BatteryKalman |
 | `BatteryFusion` | **1.1.0** | Arbitrage d'estimations multiples : médiane + MAD, masque de dépendances, `sigmaFloorRel` | Statistiques-Arduino |
 
@@ -92,7 +92,7 @@ Battery/
 ├── lib_deps.ini           catalogue des pins, à recopier dans un projet
 ├── CoulombsAh/            sous-module → Fo170/CoulombsAh        @ v3.1.1
 ├── BatteryModels/         sous-module → Fo170/BatteryModels     @ v2.11.0
-├── BatteryKalman/         sous-module → Fo170/BatteryKalman     @ v2.4.1
+├── BatteryKalman/         sous-module → Fo170/BatteryKalman     @ v2.5.0
 ├── BatteryLifePredictor/  sous-module → Fo170/BatteryLifePredictor @ v1.5.1
 ├── BatteryFusion/         sous-module → Fo170/BatteryFusion     @ v1.1.0
 ├── .gitmodules  .gitignore  LICENSE
@@ -111,7 +111,7 @@ cd Battery
 git submodule update --init --recursive      # les cinq librairies filles
 ```
 
-`git submodule status` affiche le commit épinglé de chacune (`(v2.11.0)` …).
+`git submodule status` affiche le commit épinglé de chacune (`(v2.13.0)` …).
 Les dépendances externes (`Statistiques-Arduino`, `Persistance`) ne sont pas
 récupérées par cette commande : voir « Dépendances externes » ci-dessus.
 
@@ -165,6 +165,7 @@ Ce que fait `update()` — **dans cet ordre, qui est une contrainte** :
 | `chargeStage()` / `chargeStageId()` | — | phase de **charge modélisée** : `BULK`/`ABSORPTION`/`FLOAT` (plomb) ou `CC`/`CV` (lithium) |
 | `thermalRisk()` | 0…1 | marge thermique du lithium (Li-ion 45→80 °C, **LTO 120→200 °C**) |
 | `platingRisk()` | — | dépôt de lithium en charge (Li-ion/LFP sous 0 °C, **LTO sous −30 °C**) |
+| `anchorUncertaintyPct()` | points de SoC | ce que vaut une ancre **OCV** maintenant : LFP 2,5 sur plateau / 0,3 en zone pentue, NiFe 15, sodium 10, OCV franche 1 |
 | `seiRate()` | × | vitesse relative de croissance SEI (1,00 à 25 °C / 50 %) |
 | `endOfCharge()` | — | fin de charge **nickel** (−ΔV / ΔT) |
 | `overcharge()` / `overchargeCurrent()` | — / A | surcharge NiMH au-delà de C/10 |
@@ -180,8 +181,8 @@ Chaque librairie déclare sa version dans son propre header — **une seule sour
 de vérité par librairie** :
 
 ```cpp
-#define __BATTERYMODELS_H_VERSION__          "2.12.0"   // BatteryModelsCore.h
-#define __BATTERYKALMAN_H_VERSION__          "2.4.1"   // BatteryKalman.h
+#define __BATTERYMODELS_H_VERSION__          "2.13.0"   // BatteryModelsCore.h
+#define __BATTERYKALMAN_H_VERSION__          "2.5.0"   // BatteryKalman.h
 #define __BATTERYLIFEPREDICTOR_H_VERSION__   "1.5.1"   // BatteryLifePredictor.h
 #define __COULOMBSAH_H_VERSION__             "3.1.1"   // CoulombsAh.h
 #define __BATTERYFUSION_H_VERSION__          "1.1.0"   // BatteryFusion.h
@@ -270,7 +271,7 @@ No such file or directory` sur `zero`.
 > `floating constant exceeds range of 'double'` (littéraux hors plage, sans
 > effet ici).
 
-## Architecture du modèle physique (v2.4.0 → v2.11.0)
+## Architecture du modèle physique (v2.4.0 → v2.13.0)
 
 Depuis la **v2.4.0**, `BatteryModels` est découpé en deux niveaux :
 
@@ -311,6 +312,9 @@ bit près à la v2.3.0 pour les 20 technologies.
 | **LTO** (v2.12.0) | `tech/LTO.h` | `tech_LTO_thermalRunawayRisk(T)` (**120→200 °C**), `tech_LTO_platingRisk(T, I)` (charge possible jusqu'à **−30 °C**) |
 | **LTO** | `tech/LiIon.h` | `tech_LiIon_platingRisk(T, I)` — charge sous 0 °C (la famille n'avait que la variante LiFePO4) |
 | **LTO** | `tech/TechRegistry.h` | `techThermalRunawayRisk(tech, T)`, `techPlatingRisk(tech, T, I)` — le LTO n'hérite plus de la rampe Li-ion |
+| **u_ancre** (v2.13.0) | `tech/TechRegistry.h` | `techOcvAnchorUncertaintyPct(tech, V_cell)` — LiFePO4 → la brique, NiFe 15, sodium 10, **1 point** ailleurs |
+| **u_ancre** | `BatteryModelPhy.h` | `BatteryModel::ocvAnchorUncertaintyPct(V_cell)` — la méthode que lit `BatteryKalman` (même rôle que `isOcvReliable()`) |
+| **u_ancre** | `tech/LiFePO4.h` | `tech_LiFePO4_ocvAnchorUncertaintyPct(V)` **réécrite** : `u = σ_V/(dV/dSoC)` sur fenêtre centrée ±5 pts (`BATTERYMODELS_LIFEPO4_OCV_SIGMA_V` = 5 mV/cellule) |
 
 **Branché dans la façade** :
 
@@ -325,6 +329,7 @@ bit près à la v2.3.0 pour les 20 technologies.
 | Ancres de SoC sans OCV (NiFe/sodium) | v0.1.9 | `anchorEmpty()`, `anchorFull()` |
 | SOH par ESR (lithium, supercap) | v0.1.10 | `setMeasuredEsr()`, `esrFactor()`, `sohFromEsr()` |
 | Sécurité LTO (thermique + plating) | v0.1.11 | `thermalRisk()` (aiguillé), `platingRisk()` |
+| Incertitude d'ancre par technologie | v0.1.12 | `anchorUncertaintyPct()` (BatteryKalman 2.5.0 + BatteryModels 2.13.0) |
 
 ⚠️ Les **autres** briques (v2.5.0 / v2.6.0 / reste du Plomb et du Nickel) sont
 encore des **briques de décision** : elles *disent* (seuils, confiances,
@@ -370,12 +375,20 @@ facteurs) mais ne sont pas branchées dans `BatteryKalman` ni dans la façade.
 | Sulfatation + égalisation (plomb) | ✅ | `BatteryLifePredictor` |
 | Kalman 1D (dérive de capacité) | ✅ | `BatteryLifePredictor` |
 | Fusion médiane + MAD | ✅ (2 estimations seulement) | `EstimateArbiter` |
-| Confiance d'ancre OCV (LiFePO4) | ✅ **v2.6.0** — `1/(1+|pente|/0,5)`, max réel 0,71 | `tech_LiFePO4_plateauConfidence` |
+| Détecteur de plateau (LiFePO4) | ✅ **v2.6.0** — `1/(1+|pente|/0,5)`, max réel 0,71 ; **v2.13.0** : ce n'est PAS une confiance d'ancre | `tech_LiFePO4_plateauConfidence` |
+| **Incertitude d'ancre OCV** (points de SoC) | ✅ **v2.6.0/v2.8.0** (briques), **aiguillée et branchée v2.13.0 / v0.1.12** — `u = σ_V/(dV/dSoC)` : LFP **2,5 pts** sur plateau, **0,3** en zone pentue, NiFe 15, sodium 10, OCV franche 1 | `tech_LiFePO4_ocvAnchorUncertaintyPct`, `techOcvAnchorUncertaintyPct`, `BatteryModel::ocvAnchorUncertaintyPct`, `BatteryKalman::anchorSoCUncertaintyPct`, `Battery::anchorUncertaintyPct()` |
 | Risque de lithium-plating | ✅ **v2.6.0** — charge sous 0 °C (Li-ion, LFP) ; **v2.12.0** : LTO −30 °C, **branché** v0.1.11 | `tech_LiFePO4_platingRisk`, `tech_LiIon_platingRisk`, `tech_LTO_platingRisk`, `techPlatingRisk` |
 | Marge thermique Li-ion | ✅ **v2.6.0** — 0 à 45 °C → 1 à 80 °C ; **v2.12.0** : LTO 120 → 200 °C, **branchée** v0.1.11 | `tech_LiIon_thermalRunawayRisk`, `tech_LTO_thermalRunawayRisk`, `techThermalRunawayRisk` |
 | Phases de charge CC-CV | ✅ **v2.6.0** | `tech_LiIon_cccvPhase` |
 | Vieillissement calendaire **fonction du SoC** | ✅ **v2.6.0** (Li-ion), **étendu v2.8.0** à LFP/LTO — 1,00 à 25 °C / 50 % | `tech_LiIon_seiRate`, `techSeiRate` |
 | Incertitude d'ancre OCV (NiFe, sodium) | ✅ **v2.6.0** — 15 / 10 points | `tech_NiFe_ocvAnchorUncertaintyPct`, `tech_Sodium_…` |
+
+⚠️ **v2.13.0 — la brique LiFePO4 était INVERSÉE** : elle valait
+`100·(1 − plateauConfidence)` et `plateauConfidence` récompense une pente
+**faible** → le plateau recevait 29 points et la zone **pentue** 75 à 80,
+l'exact contraire de la physique. Désormais `u = σ_V/(dV/dSoC)` mesuré sur une
+fenêtre **centrée** de ±5 points (`σ_V` = 5 mV/cellule, surchargeable par
+`BATTERYMODELS_LIFEPO4_OCV_SIGMA_V`).
 | Autodécharge + vieillissement ESR (supercap) | ✅ **v2.6.0** — 5 %/j (Q10=2), ESR ×2/+20 °C | `tech_Supercap_selfDischargePctPerDay`, `…_esrAgingFactor` |
 | **Analyse de relaxation** (τ1/τ2 après coupure) | ❌ (`SourceMask::RELAX` déclaré, **jamais produit**) | — |
 | **Énergie / SoE (Wh) / SoP** | ❌ (`SourceMask::ENERGY` déclaré, jamais produit) | — |
@@ -421,8 +434,8 @@ Dependency Graph
 |-- Statistiques @ 1.0.0+sha.d15f2ea
 |-- src
 |-- CoulombsAh @ 3.1.1
-|-- BatteryModels @ 2.11.0
-|-- BatteryKalman @ 2.4.1
+|-- BatteryModels @ 2.13.0
+|-- BatteryKalman @ 2.5.0
 |-- BatteryLifePredictor @ 1.5.1
 |-- BatteryFusion @ 1.1.0
 ```
@@ -437,8 +450,8 @@ projet, ou reprendre le bloc ci-dessous — **tags exacts**, jamais `@^x.y.z` :
 ```ini
 lib_deps =
     https://github.com/Fo170/CoulombsAh@3.1.1
-    https://github.com/Fo170/BatteryModels@2.11.0
-    https://github.com/Fo170/BatteryKalman@2.4.1
+    https://github.com/Fo170/BatteryModels@2.13.0
+    https://github.com/Fo170/BatteryKalman@2.5.0
     https://github.com/Fo170/BatteryLifePredictor@1.5.1
     https://github.com/Fo170/BatteryFusion@1.1.0
     https://github.com/Fo170/Statistiques-Arduino@1.0.0
@@ -469,8 +482,8 @@ monitor_speed = 115200
 
 lib_deps =
     https://github.com/Fo170/CoulombsAh@3.1.1
-    https://github.com/Fo170/BatteryModels@2.11.0
-    https://github.com/Fo170/BatteryKalman@2.4.1
+    https://github.com/Fo170/BatteryModels@2.13.0
+    https://github.com/Fo170/BatteryKalman@2.5.0
     https://github.com/Fo170/BatteryLifePredictor@1.5.1
     https://github.com/Fo170/BatteryFusion@1.1.0
     https://github.com/Fo170/Statistiques-Arduino@1.0.0
@@ -506,9 +519,9 @@ allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
 
 | # | Lib | Ver. | Macro de version | Rôle en une ligne | Dépend de | Origine |
 |---|---|---|---|---|---|---|
-| 1 | **BatteryModels** | 2.11.0 | `__BATTERYMODELS_H_VERSION__` | Modèle physique : 20 technos, OCV, Thévenin, thermique, hystérésis, 2ᵉ RC, gassing, Peukert/η, AFFRLS, `SocEkf` | — | sous-module |
+| 1 | **BatteryModels** | 2.13.0 | `__BATTERYMODELS_H_VERSION__` | Modèle physique : 20 technos, OCV, Thévenin, thermique, hystérésis, 2ᵉ RC, gassing, Peukert/η, AFFRLS, `SocEkf` | — | sous-module |
 | 2 | **CoulombsAh** | 3.1.1 | `__COULOMBSAH_H_VERSION__` | Intégrateur **pur** : compte Ah/C/µC à deux étages, compteurs bruts chg/dis | — | sous-module |
-| 3 | **BatteryKalman** | 2.4.1 | `__BATTERYKALMAN_H_VERSION__` | SoC fusionné + capacité apprise (EKF 2D), segments ancrés, `SegmentValidator`, garde croisée | 1, 2 | sous-module |
+| 3 | **BatteryKalman** | 2.5.0 | `__BATTERYKALMAN_H_VERSION__` | SoC fusionné + capacité apprise (EKF 2D), segments ancrés, `SegmentValidator`, garde croisée | 1, 2 | sous-module |
 | 4 | **BatteryLifePredictor** | 1.5.1 | `__BATTERYLIFEPREDICTOR_H_VERSION__` | Usure calendaire + cycles (Miner, rainflow), SOH, EOL, sulfatation | 1, 3 | sous-module |
 | 5 | **BatteryFusion** | 1.1.0 | `__BATTERYFUSION_H_VERSION__` | `EstimateArbiter` : médiane + MAD, masque de dépendances, `sigmaFloorRel` | 7 | sous-module |
 | 6 | **Battery** (façade) | 0.1.10 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
@@ -552,6 +565,7 @@ détail en [« Plateformes »](#plateformes).
 
 | Version | Date | Contenu |
 |---|---|---|
+| **0.1.12** | 2026-12-27 | **Incertitude d'ancre par technologie** — pins BatteryModels **2.13.0** + BatteryKalman **2.5.0** : `anchorUncertaintyPct()`. Le filtre créditait toute ancre OCV de ±1 point ; un LiFePO4 sur son plateau en vaut 2,5, un NiFe 15, un sodium 10. Corrigé au passage : la brique LiFePO4 était **inversée** (le plateau recevait 29 points, la zone pentue 80) |
 | **0.1.11** | 2026-12-27 | **Étape LTO** — pin BatteryModels **2.12.0** : `thermalRisk()` **aiguillé** (le LTO n'hérite plus de la rampe Li-ion 45→80 °C, il a la sienne 120→200 °C) + nouveau `platingRisk()` (Li-ion/LFP sous 0 °C, **LTO sous −30 °C**)
 | **0.1.10** | 2026-12-26 | **Étape Supercondensateur** — pin BatteryModels **2.11.0** + **branchement** du SOH par résistance : `setMeasuredEsr()`, `esrFactor()`, `sohFromEsr()`
 | **0.1.9** | 2026-12-26 | **Étape NiFe/Sodium** — pin BatteryModels **2.10.0** + **branchement** de `anchorEmpty()` / `anchorFull()` (ancres de SoC sans OCV)
@@ -569,6 +583,7 @@ détail en [« Plateformes »](#plateformes).
 
 | Version | Contenu |
 |---|---|
+| **2.13.0** | **incertitude d'ancre OCV** — `techOcvAnchorUncertaintyPct()`, `BatteryModel::ocvAnchorUncertaintyPct()` ; **corrigé** : `tech_LiFePO4_ocvAnchorUncertaintyPct()` était inversée (plateau 29 pts / pentu 80) → `u = σ_V/(dV/dSoC)` (plateau 2,5 pts, pentu 0,3) |
 | **2.12.0** | **étape LTO** — sécurité thermique propre (120→200 °C au lieu de 45→80 °C), charge possible jusqu'à −30 °C, `tech_LiIon_platingRisk()`, `techThermalRunawayRisk()`, `techPlatingRisk()`
 | **2.11.0** | **étape Supercondensateur** — énergie au-dessus de V_min, SOH par ESR, fin de vie normalisée (ESR ×2 ou C −20 %), `techSohFromEsr()`
 | **2.10.0** | **étape NiFe/Sodium** — ancres de SoC sans OCV (coupure / fin de charge), appoint d'électrolyte NiFe, `techEmptyAnchor()` / `techFullAnchor()`
@@ -602,11 +617,12 @@ détail en [« Plateformes »](#plateformes).
    déclarés dans `BatteryFusion` mais **aucun producteur** — avec 2 estimations
    la MAD ne rejette rien (moyenne pondérée, pas arbitrage). `tech_Supercap_energyWh()`
    (v2.11.0) est le premier pas vers le producteur `ENERGY`.
-2. **Brancher le reste** : `u_ancre` ⇒ `SegmentValidator`
-   (`tech_*_ocvAnchorUncertaintyPct`, `tech_LiFePO4_plateauConfidence`),
-   `techSeiRate` ⇒ vieillissement calendaire de `BatteryLifePredictor`
-   (aujourd'hui T seule), `tech_LiIon_sohFromEsr`/`tech_Supercap_isEol` ⇒ SOH
-   publié, `tech_Pb_psocFactor`/`tech_Pb_corrosionRate` ⇒ usure.
+2. **Brancher le reste** : `techSeiRate` ⇒ vieillissement calendaire de
+   `BatteryLifePredictor` (aujourd'hui T seule),
+   `tech_LiIon_sohFromEsr`/`tech_Supercap_isEol` ⇒ SOH publié,
+   `tech_Pb_psocFactor`/`tech_Pb_corrosionRate` ⇒ usure.
+   ✅ **Fait** : `u_ancre` ⇒ `SegmentValidator` + `R_ancre` (v2.13.0 / v2.5.0 /
+   v0.1.12).
 3. **Étape Alkaline** (primaire, hors périmètre) : le LTO est fait (v2.12.0 /
    v0.1.11).
 4. **Aucun test unitaire** : la compilation est la seule non-régression.

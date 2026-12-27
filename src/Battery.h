@@ -83,7 +83,7 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.11"
+#define __BATTERY_H_VERSION__ "0.1.12"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
@@ -547,6 +547,27 @@ public:
         return techFullAnchor(_model.getTechnology(), _vLast / cells, _iLast,
                               _model.getMaxVoltage() / cells,
                               BATTERY_CCCV_TAIL_PCT * _model.getNominalCapacity());
+    }
+
+    /**
+     * @brief Combien vaut une ancre **OCV** pour CETTE batterie, maintenant —
+     *        v0.1.12.
+     *
+     * Le filtre apprend la capacité en fermant des segments entre deux ancres :
+     * `C = dAh / (dSoC/100)`. Tout le poids de cette mesure repose sur la
+     * qualité de l'ancre, et cette qualité **dépend de la chimie** : un LiFePO4
+     * posé sur son plateau (2 mV par point de SoC) vaut ~2,5 points, un NiFe 15,
+     * un sodium 10, une OCV franche (plomb, Li-ion, LTO, supercap) 1.
+     *
+     * La valeur suit la tension : un LiFePO4 en zone pentue (3,45–3,60 V/cell)
+     * redescend à 0,3 point — la même batterie n'a pas la même ancre selon
+     * l'endroit de sa courbe.
+     *
+     * @return points de SoC (≥ 1) ; **100** si la tension courante sort de la
+     *         plage de la chimie (ancre inexploitable).
+     */
+    float anchorUncertaintyPct() const {
+        return _kalman.anchorSoCUncertaintyPct(ANCHOR_OCV_MESURE);
     }
 
     // ------------------------------------------------------------
