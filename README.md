@@ -391,7 +391,7 @@ fenêtre **centrée** de ±5 points (`σ_V` = 5 mV/cellule, surchargeable par
 `BATTERYMODELS_LIFEPO4_OCV_SIGMA_V`).
 | Autodécharge + vieillissement ESR (supercap) | ✅ **v2.6.0** — 5 %/j (Q10=2), ESR ×2/+20 °C | `tech_Supercap_selfDischargePctPerDay`, `…_esrAgingFactor` |
 | **Analyse de relaxation** (τ1/τ2 après coupure) | ❌ (`SourceMask::RELAX` déclaré, **jamais produit**) | — |
-| **Énergie / SoE (Wh) / SoP** | ❌ (`SourceMask::ENERGY` déclaré, jamais produit) | — |
+| **Énergie / SoE (Wh) / SoP** | ⚠️ **suivi d'énergie** ✅ (`energyWh()`, `energyAvailableWh()` — v0.1.16) ; **producteur `ENERGY` pour l'arbitre** ❌ (jamais produit) | `Battery::energyWh` / `energyAvailableWh` |
 | **Fusion OCV + RLS dans l'arbitre** | ❌ (`SourceMask::OCV`/`RLS` déclarés, jamais produits) | — |
 | **EKF conjoint** (SoC + C + R0 ensemble) | ❌ | — |
 | **UKF / points sigma** | ❌ | — |
@@ -539,7 +539,7 @@ allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
 | 3 | **BatteryKalman** | 2.5.0 | `__BATTERYKALMAN_H_VERSION__` | SoC fusionné + capacité apprise (EKF 2D), segments ancrés, `SegmentValidator`, garde croisée | 1, 2 | sous-module |
 | 4 | **BatteryLifePredictor** | 1.6.0 | `__BATTERYLIFEPREDICTOR_H_VERSION__` | Usure calendaire + cycles (Miner, rainflow), SOH, EOL, sulfatation, accélération calendaire par techno | 1, 3 | sous-module |
 | 5 | **BatteryFusion** | 1.1.0 | `__BATTERYFUSION_H_VERSION__` | `EstimateArbiter` : médiane + MAD, masque de dépendances, `sigmaFloorRel` | 7 | sous-module |
-| 6 | **Battery** (façade) | 0.1.15 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
+| 6 | **Battery** (façade) | 0.1.16 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
 | 7 | **Statistiques-Arduino** | 1.0.0 | `__STATISTIQUES_H_VERSION__` | `Statistiques::median()`, `mad()` | — | **externe requise** |
 | 8 | **Persistance** | 1.0.1 | `__PERSISTANCE_H_VERSION__` | Sauvegarde EEPROM / FRAM / LittleFS | — | externe optionnelle |
 

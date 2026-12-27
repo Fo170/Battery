@@ -4,6 +4,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.16] — 2026-12-27 — suivi d'énergie (Wh)
+
+### Ajouté
+
+- `energyWh()` — énergie **nette** intégrée depuis le démarrage (Wh, `∫V·I·dt`).
+- `energyAvailableWh()` — énergie encore restituable (Wh) = capacité × V_nom ×
+  SoC/100.
+
+Le suivi d'énergie est le fondement du producteur `SourceMask::ENERGY` pour
+l'arbitre à 3 sources (avec `RELAX`, l'analyse de relaxation) — le câblage de
+ces producteurs dans `EstimateArbiter` reste à faire (nécessite une estimation
+de capacité indépendante par bilan énergétique et par relaxation).
+
 ## [0.1.15] — 2026-12-27 — nœud thermique interne
 
 ### Ajouté

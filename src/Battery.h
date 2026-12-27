@@ -1,6 +1,6 @@
 /**
  * @file Battery.h
- * @brief Battery v0.1.15 — façade unifiée « tout type de batterie ».
+ * @brief Battery v0.1.16 — façade unifiée « tout type de batterie ».
  * @author FOURNET Olivier (olivier.fournet@free.fr)
  * @license GPL-3.0-only
  *
@@ -83,7 +83,7 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.15"
+#define __BATTERY_H_VERSION__ "0.1.16"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
@@ -300,6 +300,11 @@ public:
         }
         const float dC = current * eta * dt_s;
         if (isfinite(dC)) _coulomb.addCoulombs(dC);
+
+        // Énergie (Wh) — v0.1.16 : ∫ V·I·dt sur le courant BRUT (pas η — l'énergie
+        // est le travail électrique réel, l'η ne s'applique qu'à la charge acceptée).
+        const float dE = voltage * current * dt_s / 3600.0f;
+        if (isfinite(dE)) _energyWh += dE;
 
         // 2. Modèle + Kalman (lit le delta de Ah_GD en µC entiers).
         _kalman.update(voltage, current, temperature, dt_s);
@@ -748,6 +753,20 @@ public:
     /** @return Ah encore restituables au régime courant ; < 0 = inconnu */
     float ahAvailable() { return _kalman.getAhAvailable(); }
 
+    /** @return Énergie NETTE intégrée depuis le démarrage (Wh) — v0.1.16 */
+    float energyWh() const { return _energyWh; }
+    /**
+     * @return Énergie encore restituable (Wh) = capacité × V_nom × SoC/100 ;
+     *         **< 0** si non calculable (capacité ou tension nominale nulle).
+     */
+    float energyAvailableWh() {
+        const float cap = capacity();
+        const float vNom = techNominalVoltagePerCell(_model.getTechnology())
+                         * (float)_model.getCellCount();
+        if (!(cap > 0.0f) || !(vNom > 0.0f)) return -1.0f;
+        return cap * vNom * soc() / 100.0f;
+    }
+
     /** @return État de charge détecté (« Float », « Discharge », …) */
     const char* chargeState() { return _kalman.getChargeStateStr(); }
     /** @return Phase d'apprentissage Kalman */
@@ -794,6 +813,7 @@ private:
     float        _iLast        = 0.0f;         // dernier courant vu (v0.1.10)
     float        _vLast        = 0.0f;         // dernière tension vue (v0.1.10)
     float        _esrMeasured  = 0.0f;         // ESR mesurée, Ω batterie (v0.1.10)
+    float        _energyWh     = 0.0f;         // énergie nette intégrée (Wh) — v0.1.16
     bool         _eoc          = false;        // fin de charge nickel (v0.1.10)
     float        _vPrev        = 0.0f;         // échantillon précédent (pente)
     float        _tPrev        = 0.0f;
