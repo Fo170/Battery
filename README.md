@@ -624,7 +624,7 @@ détail en [« Plateformes »](#plateformes).
 | **NiFe / Sodium** — ancres de SoC sans OCV + **anchorEmpty/anchorFull branchés** | 2.10.0 | 0.1.9 | ✅ fait |
 | **Supercondensateur** — énergie Wh, SOH par ESR, EOL + **sohFromEsr branché** | 2.11.0 | 0.1.10 | ✅ fait |
 | **LTO** — sécurité thermique propre, charge à froid, **thermalRisk/platingRisk branchés** | 2.12.0 | 0.1.11 | ✅ fait |
-| **Alkaline** | — | — | ⬜ à faire (primaire, hors périmètre) |
+| **Alkaline** | — | — | ⬜ **hors périmètre par décision** (primaire non rechargeable — non modélisé) |
 
 ### Reste à faire
 
@@ -638,8 +638,10 @@ détail en [« Plateformes »](#plateformes).
    `tech_Pb_psocFactor`/`tech_Pb_corrosionRate` ⇒ usure.
    ✅ **Fait** : `u_ancre` ⇒ `SegmentValidator` + `R_ancre` (v2.13.0 / v2.5.0 /
    v0.1.12).
-3. **Étape Alkaline** (primaire, hors périmètre) : le LTO est fait (v2.12.0 /
-   v0.1.11).
+3. **Alkaline** — primaire **non rechargeable** → **hors périmètre par décision** :
+   pas de charge, pas de thermique, pas de vieillissement à modéliser. L'énum
+   `TECH_ALKALINE` reste (auto-détection + OCV de décharge), mais aucune étape
+   de modélisation n'est prévue.
 4. **Aucun test unitaire** : la compilation est la seule non-régression.
    Les harness natifs des étapes (`cmp*.cpp`, hors dépôt) sont à pérenniser
    dans `test/`. Côté `BatteryKalman`, les 10 `doc/_repro_*.cpp` et le contrôle
