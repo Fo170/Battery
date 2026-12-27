@@ -206,7 +206,7 @@ Ce que fait `update()` — **dans cet ordre, qui est une contrainte** :
 |---|---|---|
 | `soc()` | % | SoC fusionné — la valeur à afficher |
 | `socCoulomb()` / `socVoltage()` | % | les deux composantes |
-| `socFused()` | % | consensus robuste (médiane + MAD) de `socCoulomb`/`socVoltage`/`pngvSoC` |
+| `socFused()` | % | consensus **dynamique** (médiane + MAD, confiances par qualité des paramètres) de `socCoulomb`/`socVoltage`/`pngvSoC` |
 | `capacity()` | Ah | capacité réellement utilisée pour intégrer le SoC |
 | `capacityLearned()` | Ah | `C_hat` apprise par segments |
 | `capacityWear()` | Ah | capacité déduite de l'usure |
@@ -446,11 +446,11 @@ fenêtre **centrée** de ±5 points (`σ_V` = 5 mV/cellule, surchargeable par
 `BATTERYMODELS_LIFEPO4_OCV_SIGMA_V`).
 | Autodécharge + vieillissement ESR (supercap) | ✅ **v2.6.0** — 5 %/j (Q10=2), ESR ×2/+20 °C | `tech_Supercap_selfDischargePctPerDay`, `…_esrAgingFactor` |
 | **Analyse de relaxation** (τ1/τ2 après coupure) | ⚠️ **ancre de repos** ✅ (`capacityRelax()` — v0.1.21, OCV pur au repos → `C = ΔAh/ΔSoC`) ; l'ajustement fin de τ1/τ2 reste hors-ligne (HPPC) | `Battery::capacityRelax` |
-| **Énergie / SoE (Wh) / SoP** | ⚠️ **suivi d'énergie** ✅ (`energyWh()`, `energyAvailableWh()` — v0.1.16) ; **producteur `ENERGY` pour l'arbitre** ❌ (jamais produit) | `Battery::energyWh` / `energyAvailableWh` |
+| **Énergie / SoE (Wh) / SoP** | ⚠️ **suivi d'énergie** ✅ (`energyWh()`, `energyAvailableWh()` — v0.1.16) ; **producteur `ENERGY` pour l'arbitre** ✅ (`capacityEnergy()` — v0.1.20, `C = |ΔWh|/(V_nom·|ΔSoC|/100)`) | `Battery::energyWh` / `energyAvailableWh` / `capacityEnergy` |
 | **Fusion OCV + RLS dans l'arbitre** | ❌ (`SourceMask::OCV`/`RLS` déclarés, jamais produits) | — |
 | **EKF conjoint** (SoC + C + R0 ensemble) | ❌ | — |
 | **UKF / points sigma** | ❌ | — |
-| **Modèle thermique interne** (nœud batterie) | ❌ — la T est *mesurée*, jamais *prédite* | — |
+| **Modèle thermique interne** (nœud batterie) | ✅ **v2.15.0 / v0.1.15** — `setThermalNode(c_th, r_th)` + `updateThermal()` prédisent T interne (Joule I²·R moins perte (T−T_amb)/R_th) ; `predictedTemperature()` | `BatteryModel::setThermalNode` / `Battery::setThermalNode` |
 | **SOH par résistance** (ESR) | ✅ **v2.8.0** (lithium), **v2.11.0** (supercap + aiguillage) — `100·(2−facteur)`, ESR doublée = EOL | `tech_LiIon_sohFromEsr`, `tech_Supercap_sohFromEsr`, `techSohFromEsr`, `Battery::sohFromEsr()` |
 | **Hystérésis 2 états** (Plett) | ❌ — 1 état ; réglage plomb exposé (`tech_Pb_hysteresis*`) | — |
 | **Interpolation monotone (PCHIP)** | ❌ — linéaire par morceaux | — |
@@ -648,6 +648,20 @@ détail en [« Plateformes »](#plateformes).
 
 | Version | Date | Contenu |
 |---|---|---|
+| **0.1.26** | 2026-12-27 | **Cycle 2 (chasse aux bugs)** — pins CoulombsAh **3.1.2**, BatteryKalman **2.5.1**, BatteryLifePredictor **1.6.1** ; `_relaxMs` saturé |
+| **0.1.25** | 2026-12-27 | **PNGV activé par défaut** — `begin()` active `setPngvModel()` (3ᵉ observateur du consensus), alignement auto au 1ᵉʳ échantillon, `clearPngvModel()` |
+| **0.1.24** | 2026-12-27 | **Consensus SoC dynamique** — `socFused()` à confiances calculées (coulomb pénalisé si `C_hat` hypothétique, OCV dégradé par `u_ancre`, bonifié si `R0/R1/τ1` identifiés, pénalisé sous charge) |
+| **0.1.23** | 2026-12-27 | **Pin BatteryModels 2.17.2** (réentrance `getTechnologyName`, doc η) |
+| **0.1.22** | 2026-12-27 | **Cycle 1 (chasse aux bugs)** — pins BatteryModels **2.17.1** ; ancre relaxation (cast borné, plancher 10 mA) ; `lib_ignore = test` |
+| **0.1.21** | 2026-12-27 | **Producteur RELAX** — `capacityRelax()` (ancre de repos → OCV pur, `C = |ΔAh|/|ΔSoC|`), arbitre de capacité à **4 sources** |
+| **0.1.20** | 2026-12-27 | **Producteur ENERGY** — `capacityEnergy()` (bilan énergétique), arbitre de capacité à **3 sources** |
+| **0.1.19** | 2026-12-27 | **Consensus SoC** — `socFused()` (médiane + MAD des 3 observateurs), `socFusedConfidence/Used/Rejected` |
+| **0.1.18** | 2026-12-27 | **Shepherd/Tremblay** — pin BatteryModels **2.17.0** : `setOcvShepherd()` (OCV universel) |
+| **0.1.17** | 2026-12-27 | **PNGV** — pin BatteryModels **2.16.0** : `setPngvModel()` (SoC lisse par bulk) |
+| **0.1.16** | 2026-12-27 | **Suivi d'énergie** — `energyWh()`, `energyAvailableWh()` |
+| **0.1.15** | 2026-12-27 | **Nœud thermique** — pin BatteryModels **2.15.0** : `setThermalNode()`, `predictedTemperature()` |
+| **0.1.14** | 2026-12-27 | **Hystérésis 2 états** — pin BatteryModels **2.14.0** : `setHysteresis2State()` (Plett) |
+| **0.1.13** | 2026-12-27 | **SOH min(capacité, ESR)** — pin BatteryLifePredictor **1.6.0** (SEI lithium, PSoC/corrosion plomb dans le calendaire) |
 | **0.1.12** | 2026-12-27 | **Incertitude d'ancre par technologie** — pins BatteryModels **2.13.0** + BatteryKalman **2.5.0** : `anchorUncertaintyPct()`. Le filtre créditait toute ancre OCV de ±1 point ; un LiFePO4 sur son plateau en vaut 2,5, un NiFe 15, un sodium 10. Corrigé au passage : la brique LiFePO4 était **inversée** (le plateau recevait 29 points, la zone pentue 80) |
 | **0.1.11** | 2026-12-27 | **Étape LTO** — pin BatteryModels **2.12.0** : `thermalRisk()` **aiguillé** (le LTO n'hérite plus de la rampe Li-ion 45→80 °C, il a la sienne 120→200 °C) + nouveau `platingRisk()` (Li-ion/LFP sous 0 °C, **LTO sous −30 °C**)
 | **0.1.10** | 2026-12-26 | **Étape Supercondensateur** — pin BatteryModels **2.11.0** + **branchement** du SOH par résistance : `setMeasuredEsr()`, `esrFactor()`, `sohFromEsr()`
