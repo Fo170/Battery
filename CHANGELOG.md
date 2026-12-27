@@ -4,6 +4,20 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.20] — 2026-12-27 — arbitre de capacité à 3 sources (bilan énergétique)
+
+### Ajouté
+
+- `capacityEnergy()` : capacité par **bilan énergétique** `C = |ΔWh| / (V_nom·|ΔSoC|/100)`,
+  estimée sur des segments de ±20 % de SoC.
+- `resolveCapacity()` arbitre désormais **3 sources** : `C_hat` (COULOMB),
+  `C_wear` (WEAR) **et** `C_energy` (ENERGY) — la MAD devient réellement
+  discriminante (elle ne rejette un outlier qu'à partir de 3 sources).
+
+La source énergie pèse la **tension** (supercondensateur, chute sous charge),
+ce que le comptage coulomb pur ignore — elle est indépendante de `C_hat` et
+`C_wear`.
+
 ## [0.1.19] — 2026-12-27 — consensus SoC (médiane + MAD des 3 observateurs)
 
 ### Ajouté

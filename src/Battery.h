@@ -1,6 +1,6 @@
 /**
  * @file Battery.h
- * @brief Battery v0.1.19 — façade unifiée « tout type de batterie ».
+ * @brief Battery v0.1.20 — façade unifiée « tout type de batterie ».
  * @author FOURNET Olivier (olivier.fournet@free.fr)
  * @license GPL-3.0-only
  *
@@ -83,7 +83,7 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.19"
+#define __BATTERY_H_VERSION__ "0.1.20"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
@@ -119,6 +119,9 @@
 #endif
 #ifndef BATTERY_CONF_WEAR
 #define BATTERY_CONF_WEAR 0.55f       // crédibilité a priori de C_wear (usure)
+#endif
+#ifndef BATTERY_CONF_ENERGY
+#define BATTERY_CONF_ENERGY 0.45f     // crédibilité a priori de C_energy (bilan Wh)
 #endif
 #ifndef BATTERY_LIFE_CHUNK_S
 #define BATTERY_LIFE_CHUNK_S 3600.0f  // pas maximal d'un appel au prédicteur (1 h)
@@ -314,6 +317,25 @@ public:
         //       (predictedTemperature() == température mesurée).
         _model.setAmbientTemperature(temperature);
         _model.updateThermal(current, dt_s);
+
+        // 2ter. Segment énergétique (v0.1.20) : accumule ΔWh et ΔSoC pour estimer
+        //       une capacité par bilan énergétique C_energy = |ΔWh| / (V_nom·|ΔSoC|/100).
+        //       3ᵉ source INDÉPENDANTE de l'arbitre (à côté de C_hat et C_wear) :
+        //       elle pèse la TENSION (supercondensateur, chute de tension sous charge),
+        //       ce que le comptage coulomb pur ignore.
+        if (_lifeReady) {
+            if (isnan(_segSocStart)) _segSocStart = soc();
+            if (isfinite(dE)) _segWh += dE;
+            const float dSoc = soc() - _segSocStart;
+            if (fabsf(dSoc) >= 20.0f) {
+                const float vNom = techNominalVoltagePerCell(_model.getTechnology())
+                                 * (float)_model.getCellCount();
+                if (vNom > 0.0f && fabsf(dSoc) > 0.01f)
+                    _energyCap = fabsf(_segWh) / (vNom * (fabsf(dSoc) / 100.0f));
+                _segWh = 0.0f;
+                _segSocStart = soc();
+            }
+        }
 
         // 3. Prédiction de vie (heures, pas secondes).
         //    ⚠️ `BatteryLifePredictor::update()` IGNORE `dt_hours > 1 h` (garde
@@ -799,6 +821,8 @@ public:
     float capacityLearned() { return _kalman.getKalmanC(); }
     /** @return Capacité déduite de l'usure (Ah) ; 0 si le prédicteur est inactif */
     float capacityWear() const { return _lifeReady ? _life.getCapacityCurrent() : 0.0f; }
+    /** @return Capacité par bilan énergétique (Ah) ; 0 = pas encore de segment fermé */
+    float capacityEnergy() const { return _energyCap; }
     /** @return Capacité arbitrée (Ah) — lecture seule, ne pilote RIEN */
     float capacityFused() const { return _fusion.value; }
     /** @return Confiance de l'arbitrage (0…1) */
@@ -901,6 +925,10 @@ private:
     float        _vLast        = 0.0f;         // dernière tension vue (v0.1.10)
     float        _esrMeasured  = 0.0f;         // ESR mesurée, Ω batterie (v0.1.10)
     float        _energyWh     = 0.0f;         // énergie nette intégrée (Wh) — v0.1.16
+    // Segment énergétique (v0.1.20) — 3ᵉ source de capacité pour l'arbitre.
+    float        _segWh        = 0.0f;         // ΔWh accumulé depuis le début du segment
+    float        _segSocStart  = NAN;          // SoC (%) au début du segment (NAN = init)
+    float        _energyCap    = 0.0f;         // C_energy estimée (Ah), 0 = pas encore
     bool         _eoc          = false;        // fin de charge nickel (v0.1.10)
     float        _vPrev        = 0.0f;         // échantillon précédent (pente)
     float        _tPrev        = 0.0f;
@@ -1017,6 +1045,11 @@ private:
         const float cWear = capacityWear();
         if (isfinite(cWear) && cWear > BATTERY_CAPACITY_MIN_AH)
             _arbiter.add(cWear, BATTERY_CONF_WEAR, SourceMask::WEAR);
+
+        // 3ᵉ source (v0.1.20) : capacité par bilan énergétique (ΔWh/ΔSoC). Pèse
+        // la tension → indépendante de C_hat (ΔAh/ΔSoC) et C_wear (usure).
+        if (isfinite(_energyCap) && _energyCap > BATTERY_CAPACITY_MIN_AH)
+            _arbiter.add(_energyCap, BATTERY_CONF_ENERGY, SourceMask::ENERGY);
 
         return _arbiter.resolve(BATTERY_FUSION_K, 0, BATTERY_FUSION_SIGMA_FLOOR_REL);
     }
