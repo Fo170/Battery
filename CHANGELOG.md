@@ -4,6 +4,21 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.15] — 2026-12-27 — nœud thermique interne
+
+### Ajouté
+
+- `setThermalNode(cTh, rTh)`, `predictedTemperature()`, `isThermalNodeOn()` —
+  la façade prédit la température **interne** (chauffage Joule I²·R moins perte
+  vers l'ambiance) au lieu de se contenter de la température mesurée.
+- **Pin `BatteryModels` 2.14.0 → 2.15.0** : `BatteryModel::setThermalNode()`,
+  `updateThermal()`, `getInternalTemperature()`.
+
+### Non-régression
+
+Nœud **désactivé par défaut** : `predictedTemperature()` suit la température
+mesurée tant que `setThermalNode()` n'est pas appelé.
+
 ## [0.1.14] — 2026-12-27 — hystérésis deux états (Plett)
 
 ### Modifié

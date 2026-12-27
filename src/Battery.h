@@ -1,6 +1,6 @@
 /**
  * @file Battery.h
- * @brief Battery v0.1.14 — façade unifiée « tout type de batterie ».
+ * @brief Battery v0.1.15 — façade unifiée « tout type de batterie ».
  * @author FOURNET Olivier (olivier.fournet@free.fr)
  * @license GPL-3.0-only
  *
@@ -12,7 +12,7 @@
  * qui les câble. Aucun algorithme n'est réimplémenté ici :
  *
  *     CoulombsAh           3.1.1  intégrateur PUR (compte, ne modélise rien)
- *     BatteryModels        2.14.0  modèle physique, 20 technologies
+ *     BatteryModels        2.15.0  modèle physique, 20 technologies
  *     BatteryKalman        2.5.0  SoC fusionné + capacité apprise (EKF 2D)
  *     BatteryLifePredictor 1.6.0  usure, SOH, fin de vie
  *     BatteryFusion        1.1.0  arbitrage d'estimations (médiane + MAD)
@@ -83,14 +83,14 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.14"
+#define __BATTERY_H_VERSION__ "0.1.15"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
 // versions du README.md et dans le CHANGELOG.md — ensemble, avec le gitlink
 // du sous-module correspondant.
 #define BATTERY_PIN_COULOMBSAH           "3.1.1"
-#define BATTERY_PIN_BATTERYMODELS        "2.14.0"
+#define BATTERY_PIN_BATTERYMODELS        "2.15.0"
 #define BATTERY_PIN_BATTERYKALMAN        "2.5.0"
 #define BATTERY_PIN_BATTERYLIFEPREDICTOR "1.6.0"
 #define BATTERY_PIN_BATTERYFUSION        "1.1.0"
@@ -304,6 +304,12 @@ public:
         // 2. Modèle + Kalman (lit le delta de Ah_GD en µC entiers).
         _kalman.update(voltage, current, temperature, dt_s);
 
+        // 2bis. Nœud thermique interne (v0.1.15) : prédit T interne — chauffage
+        //       Joule I²·R moins perte vers l'ambiance. Désactivé par défaut
+        //       (predictedTemperature() == température mesurée).
+        _model.setAmbientTemperature(temperature);
+        _model.updateThermal(current, dt_s);
+
         // 3. Prédiction de vie (heures, pas secondes).
         //    ⚠️ `BatteryLifePredictor::update()` IGNORE `dt_hours > 1 h` (garde
         //    interne, BatteryLifePredictor.h:296). Un trou d'échantillonnage
@@ -474,6 +480,29 @@ public:
     bool platingRisk() const {
         return techPlatingRisk(_model.getTechnology(), _tLast, _iLast);
     }
+
+    // ------------------------------------------------------------
+    // Nœud thermique interne — v0.1.15
+    // ------------------------------------------------------------
+    /**
+     * @brief Active le nœud thermique interne (PRÉDIT la température).
+     * @param cTh_jPerK Capacité thermique (J/K)
+     * @param rTh_kPerW Résistance thermique vers l'ambiance (K/W)
+     *
+     * Désactivé par défaut : `predictedTemperature()` suit alors la température
+     * mesurée. Une fois activé, le modèle intègre I²·R (chauffage Joule) et la
+     * perte vers l'ambiance pour prédire la température **cœur** — utile avec un
+     * capteur externe, ou pour anticiper un emballement sous fort courant.
+     */
+    void setThermalNode(float cTh_jPerK, float rTh_kPerW) {
+        _model.setThermalNode(cTh_jPerK, rTh_kPerW);
+    }
+
+    /** @return Température interne PRÉDITE (°C) — mesurée si nœud désactivé. */
+    float predictedTemperature() const { return _model.getInternalTemperature(); }
+
+    /** @return Le nœud thermique interne est-il actif ? */
+    bool isThermalNodeOn() const { return _model.isThermalNodeOn(); }
 
     /**
      * @return Vitesse RELATIVE de croissance SEI (vieillissement calendaire) :
