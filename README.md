@@ -163,7 +163,8 @@ Ce que fait `update()` — **dans cet ordre, qui est une contrainte** :
 | `ahIntegrated()` / `ahAvailable()` | Ah | intégré net / restituable au régime courant |
 | `chargeState()` / `learningPhase()` | — | « Float », « Discharge »… / phase Kalman |
 | `chargeStage()` / `chargeStageId()` | — | phase de **charge modélisée** : `BULK`/`ABSORPTION`/`FLOAT` (plomb) ou `CC`/`CV` (lithium) |
-| `thermalRisk()` | 0…1 | marge thermique du lithium (0 à 45 °C → 1 à 80 °C) |
+| `thermalRisk()` | 0…1 | marge thermique du lithium (Li-ion 45→80 °C, **LTO 120→200 °C**) |
+| `platingRisk()` | — | dépôt de lithium en charge (Li-ion/LFP sous 0 °C, **LTO sous −30 °C**) |
 | `seiRate()` | × | vitesse relative de croissance SEI (1,00 à 25 °C / 50 %) |
 | `endOfCharge()` | — | fin de charge **nickel** (−ΔV / ΔT) |
 | `overcharge()` / `overchargeCurrent()` | — / A | surcharge NiMH au-delà de C/10 |
@@ -179,7 +180,7 @@ Chaque librairie déclare sa version dans son propre header — **une seule sour
 de vérité par librairie** :
 
 ```cpp
-#define __BATTERYMODELS_H_VERSION__          "2.11.0"   // BatteryModelsCore.h
+#define __BATTERYMODELS_H_VERSION__          "2.12.0"   // BatteryModelsCore.h
 #define __BATTERYKALMAN_H_VERSION__          "2.4.1"   // BatteryKalman.h
 #define __BATTERYLIFEPREDICTOR_H_VERSION__   "1.5.1"   // BatteryLifePredictor.h
 #define __COULOMBSAH_H_VERSION__             "3.1.1"   // CoulombsAh.h
@@ -305,6 +306,11 @@ bit près à la v2.3.0 pour les 20 technologies.
 | **Nickel** | `tech/TechRegistry.h` | `techIsNickel(tech)` (NiMH, NiCd, NiZn — signal −ΔV commun) |
 | **NiFe/Sodium** (v2.10.0) | `tech/NiFe.h`, `tech/Sodium.h` | `tech_NiFe_emptyAnchor`/`_fullAnchor`, `tech_Sodium_emptyAnchor`/`_fullAnchor` (ancres sans OCV), `tech_NiFe_electrolyteTopUpDue(500 h)` |
 | **NiFe/Sodium** | `tech/TechRegistry.h` | `techEmptyAnchor(tech, …)`, `techFullAnchor(tech, …)` — NiFe et sodium seulement |
+| **Supercap** (v2.11.0) | `tech/Supercap.h` | `tech_Supercap_energyWh(C, V, V_min)`, `tech_Supercap_sohFromEsr(esrFactor)`, `tech_Supercap_isEol(esrFactor, capFactor)` |
+| **Supercap** | `tech/TechRegistry.h` | `techSohFromEsr(tech, esrFactor)` — lithium + supercap (`100·(2−f)`), **−1** ailleurs |
+| **LTO** (v2.12.0) | `tech/LTO.h` | `tech_LTO_thermalRunawayRisk(T)` (**120→200 °C**), `tech_LTO_platingRisk(T, I)` (charge possible jusqu'à **−30 °C**) |
+| **LTO** | `tech/LiIon.h` | `tech_LiIon_platingRisk(T, I)` — charge sous 0 °C (la famille n'avait que la variante LiFePO4) |
+| **LTO** | `tech/TechRegistry.h` | `techThermalRunawayRisk(tech, T)`, `techPlatingRisk(tech, T, I)` — le LTO n'hérite plus de la rampe Li-ion |
 
 **Branché dans la façade** :
 
@@ -318,6 +324,7 @@ bit près à la v2.3.0 pour les 20 technologies.
 | Surcharge NiMH (C/10) | v0.1.8 | `overcharge()`, `overchargeCurrent()` |
 | Ancres de SoC sans OCV (NiFe/sodium) | v0.1.9 | `anchorEmpty()`, `anchorFull()` |
 | SOH par ESR (lithium, supercap) | v0.1.10 | `setMeasuredEsr()`, `esrFactor()`, `sohFromEsr()` |
+| Sécurité LTO (thermique + plating) | v0.1.11 | `thermalRisk()` (aiguillé), `platingRisk()` |
 
 ⚠️ Les **autres** briques (v2.5.0 / v2.6.0 / reste du Plomb et du Nickel) sont
 encore des **briques de décision** : elles *disent* (seuils, confiances,
@@ -332,7 +339,7 @@ facteurs) mais ne sont pas branchées dans `BatteryKalman` ni dans la façade.
 | **Plomb** : `FLOODED` `AGM` `GEL` `PBC` | polynôme quadratique (`OcvPoly`) | Thévenin 1 RC + 2ᵉ RC + hystérésis 1 état + **gassing** ✅ loi PVsyst (v2.5.0) **branchée** dans la façade (v0.1.6) | Arrhenius (`E_a_R`≈3200), `tau_pol` thermique | Miner + rainflow + **sulfatation** + égalisation (BLP) + **PSoC** + **corrosion** (v2.7.0) | Peukert (k≈1,10 AGM / 1,20 Gel), `I_ref = C/20`, η de charge corrigé du gazage, **charge 3 phases** (v2.7.0) | hystérésis **2 états** (Plett), température interne |
 | **LiFePO4** | table 7 pts | idem sans gassing | Arrhenius | Miner + rainflow + **SEI f(T,SoC)** (v2.8.0) | Peukert k≈1,05, **confiance de plateau** (v2.6.0), **plating** (v2.6.0), **u_ancre** en points de SoC (v2.8.0) | ancre alternative sur plateau |
 | **Li-ion** : `LION` `LIPO` `NMC` `NCA` `LMNO` `LCO` | table 9 pts | idem | Arrhenius | Miner + rainflow + **SEI f(SoC)** (v2.6.0) | **marge thermique**, **phases CC-CV**, **SOH par ESR** (v2.8.0) | rien de structurel — reste à **brancher** ces fonctions dans le filtre |
-| **`LTO`** | table 9 pts | idem | Arrhenius | Miner + rainflow | — | rien de spécifique (vivier de cycles très élevé, paramètres génériques) |
+| **`LTO`** | table 9 pts | idem | Arrhenius | Miner + rainflow + **SEI f(T,SoC)** (v2.8.0) | **marge thermique propre** (v2.12.0 : 120→200 °C), **plating sous −30 °C** (v2.12.0), **branchés** v0.1.11 | rien de structurel — vivier de cycles très élevé, paramètres génériques |
 | **NiMH / NiCd / NiZn** | **polynôme** (peu fiable) | idem | Arrhenius | Miner | Peukert, **fin de charge −ΔV/ΔT** (v2.5.0, **branchée** v0.1.8), **surcharge C/10** + **effet mémoire** (v2.9.0) | rien de structurel |
 | **`NIFE`** | polynôme **non fiable** (`isOcvReliable()=false`, segments OCV désactivés) | idem | Arrhenius | Miner | `I_ref = C/20`, **incertitude d'ancre OCV = 15 pts** (v2.6.0), **ancres coupure/fin de charge** (v2.10.0, **branchées** v0.1.9) | appoint d'électrolyte : exposé (500 h), à planifier par l'appelant |
 | **`SODIUM`** | table 9 pts mais `isOcvReliable()=false` | idem | Arrhenius | Miner | **incertitude d'ancre OCV = 10 pts** (v2.6.0), **ancres coupure/fin de charge** (v2.10.0) | rien de structurel |
@@ -364,8 +371,8 @@ facteurs) mais ne sont pas branchées dans `BatteryKalman` ni dans la façade.
 | Kalman 1D (dérive de capacité) | ✅ | `BatteryLifePredictor` |
 | Fusion médiane + MAD | ✅ (2 estimations seulement) | `EstimateArbiter` |
 | Confiance d'ancre OCV (LiFePO4) | ✅ **v2.6.0** — `1/(1+|pente|/0,5)`, max réel 0,71 | `tech_LiFePO4_plateauConfidence` |
-| Risque de lithium-plating | ✅ **v2.6.0** — charge sous 0 °C | `tech_LiFePO4_platingRisk` |
-| Marge thermique Li-ion | ✅ **v2.6.0** — 0 à 45 °C → 1 à 80 °C | `tech_LiIon_thermalRunawayRisk` |
+| Risque de lithium-plating | ✅ **v2.6.0** — charge sous 0 °C (Li-ion, LFP) ; **v2.12.0** : LTO −30 °C, **branché** v0.1.11 | `tech_LiFePO4_platingRisk`, `tech_LiIon_platingRisk`, `tech_LTO_platingRisk`, `techPlatingRisk` |
+| Marge thermique Li-ion | ✅ **v2.6.0** — 0 à 45 °C → 1 à 80 °C ; **v2.12.0** : LTO 120 → 200 °C, **branchée** v0.1.11 | `tech_LiIon_thermalRunawayRisk`, `tech_LTO_thermalRunawayRisk`, `techThermalRunawayRisk` |
 | Phases de charge CC-CV | ✅ **v2.6.0** | `tech_LiIon_cccvPhase` |
 | Vieillissement calendaire **fonction du SoC** | ✅ **v2.6.0** (Li-ion), **étendu v2.8.0** à LFP/LTO — 1,00 à 25 °C / 50 % | `tech_LiIon_seiRate`, `techSeiRate` |
 | Incertitude d'ancre OCV (NiFe, sodium) | ✅ **v2.6.0** — 15 / 10 points | `tech_NiFe_ocvAnchorUncertaintyPct`, `tech_Sodium_…` |
@@ -545,6 +552,7 @@ détail en [« Plateformes »](#plateformes).
 
 | Version | Date | Contenu |
 |---|---|---|
+| **0.1.11** | 2026-12-27 | **Étape LTO** — pin BatteryModels **2.12.0** : `thermalRisk()` **aiguillé** (le LTO n'hérite plus de la rampe Li-ion 45→80 °C, il a la sienne 120→200 °C) + nouveau `platingRisk()` (Li-ion/LFP sous 0 °C, **LTO sous −30 °C**)
 | **0.1.10** | 2026-12-26 | **Étape Supercondensateur** — pin BatteryModels **2.11.0** + **branchement** du SOH par résistance : `setMeasuredEsr()`, `esrFactor()`, `sohFromEsr()`
 | **0.1.9** | 2026-12-26 | **Étape NiFe/Sodium** — pin BatteryModels **2.10.0** + **branchement** de `anchorEmpty()` / `anchorFull()` (ancres de SoC sans OCV)
 | **0.1.8** | 2026-12-26 | **Étape Nickel** — pin BatteryModels **2.9.0** + **branchement** de `endOfCharge()` (−ΔV/ΔT), `overcharge()` et `overchargeCurrent()` (C/10) |
@@ -561,6 +569,7 @@ détail en [« Plateformes »](#plateformes).
 
 | Version | Contenu |
 |---|---|
+| **2.12.0** | **étape LTO** — sécurité thermique propre (120→200 °C au lieu de 45→80 °C), charge possible jusqu'à −30 °C, `tech_LiIon_platingRisk()`, `techThermalRunawayRisk()`, `techPlatingRisk()`
 | **2.11.0** | **étape Supercondensateur** — énergie au-dessus de V_min, SOH par ESR, fin de vie normalisée (ESR ×2 ou C −20 %), `techSohFromEsr()`
 | **2.10.0** | **étape NiFe/Sodium** — ancres de SoC sans OCV (coupure / fin de charge), appoint d'électrolyte NiFe, `techEmptyAnchor()` / `techFullAnchor()`
 | **2.9.0** | **étape Nickel** — surcharge NiMH (C/10), effet mémoire NiCd, `techIsNickel()` |
@@ -584,7 +593,7 @@ détail en [« Plateformes »](#plateformes).
 | **Nickel** — surcharge NiMH, effet mémoire NiCd + **endOfCharge/overcharge branchés** | 2.9.0 | 0.1.8 | ✅ fait |
 | **NiFe / Sodium** — ancres de SoC sans OCV + **anchorEmpty/anchorFull branchés** | 2.10.0 | 0.1.9 | ✅ fait |
 | **Supercondensateur** — énergie Wh, SOH par ESR, EOL + **sohFromEsr branché** | 2.11.0 | 0.1.10 | ✅ fait |
-| **LTO** | — | — | ⬜ à faire (peu de manque : vivier de cycles) |
+| **LTO** — sécurité thermique propre, charge à froid, **thermalRisk/platingRisk branchés** | 2.12.0 | 0.1.11 | ✅ fait |
 | **Alkaline** | — | — | ⬜ à faire (primaire, hors périmètre) |
 
 ### Reste à faire
@@ -598,7 +607,8 @@ détail en [« Plateformes »](#plateformes).
    `techSeiRate` ⇒ vieillissement calendaire de `BatteryLifePredictor`
    (aujourd'hui T seule), `tech_LiIon_sohFromEsr`/`tech_Supercap_isEol` ⇒ SOH
    publié, `tech_Pb_psocFactor`/`tech_Pb_corrosionRate` ⇒ usure.
-3. **Étapes LTO et Alkaline** (peu de manque : voir le tableau ci-dessus).
+3. **Étape Alkaline** (primaire, hors périmètre) : le LTO est fait (v2.12.0 /
+   v0.1.11).
 4. **Aucun test unitaire** : la compilation est la seule non-régression.
    Les harness natifs des étapes (`cmp*.cpp`, hors dépôt) sont à pérenniser
    dans `test/`.

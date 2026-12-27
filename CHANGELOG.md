@@ -4,6 +4,28 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.11] — 2026-12-27 — étape LTO
+
+### Modifié
+
+- **Pin `BatteryModels` 2.11.0 → 2.12.0** (sous-module) : **étape LTO** —
+  `tech_LTO_thermalRunawayRisk()`, `tech_LTO_platingRisk()`,
+  `tech_LiIon_platingRisk()`, `techThermalRunawayRisk()`, `techPlatingRisk()`.
+- **`thermalRisk()` est AIGUILLÉ** : il appelait `tech_LiIon_thermalRunawayRisk()`
+  pour **tout** le lithium, donc le LTO héritait d'une rampe 45 → 80 °C. Il passe
+  par `techThermalRunawayRisk()` : **LTO 0 jusqu'à 120 °C, 1 à 200 °C** ; la
+  famille Li-ion est inchangée au bit près.
+
+### Ajouté
+
+- **`platingRisk()`** — dépôt de lithium (lithium plating) au courant et à la
+  température courants : **charge sous 0 °C** pour Li-ion et LiFePO4, **charge
+  sous −30 °C** pour le LTO (son anode spinelle ne descend jamais au potentiel
+  du lithium métallique) ; **false** hors lithium.
+  ⚠️ La façade ne coupe pas la charge : elle signale.
+  Au passage, la brique `tech_LiFePO4_platingRisk()` (v2.6.0) cesse d'être
+  orpheline : c'est ce même accesseur qui l'expose.
+
 ## [0.1.10] — 2026-12-26 — étape Supercondensateur
 
 ### Modifié

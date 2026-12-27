@@ -83,7 +83,7 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.10"
+#define __BATTERY_H_VERSION__ "0.1.11"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
@@ -444,14 +444,35 @@ public:
     ChargeStage chargeStageId() const { return (ChargeStage)_stage; }
 
     /**
-     * @return Marge thermique [0 ; 1] du lithium : 0 jusqu'à 45 °C, 1 à 80 °C
-     *         (`tech_LiIon_thermalRunawayRisk`) ; **0** hors lithium.
+     * @return Marge thermique [0 ; 1] du lithium : **0 jusqu'à 45 °C, 1 à
+     *         80 °C** pour la famille Li-ion (`tech_LiIon_thermalRunawayRisk`),
+     *         **0 jusqu'à 120 °C, 1 à 200 °C** pour le LTO
+     *         (`tech_LTO_thermalRunawayRisk`) ; **0** hors lithium.
+     *
+     * v0.1.11 — aiguillé par `techThermalRunawayRisk()` : le LTO héritait de
+     * la rampe Li-ion, ce qui n'est pas sa chimie (anode spinelle à 1,55 V).
      *
      * Indicateur de MARGE (pas d'incident) : il monte avant le danger.
      */
     float thermalRisk() const {
-        return techIsLithium(_model.getTechnology())
-             ? tech_LiIon_thermalRunawayRisk(_tLast) : 0.0f;
+        return techThermalRunawayRisk(_model.getTechnology(), _tLast);
+    }
+
+    /**
+     * @brief Dépôt de lithium (plating) au courant et à la température courants
+     *        — v0.1.11.
+     *
+     * **true** = charger dans ces conditions dépose du lithium métallique sur
+     * l'anode (perte irréversible ET risque de court-circuit).
+     *
+     * Seuils par chimie (`techPlatingRisk`) : **sous 0 °C** pour Li-ion et
+     * LiFePO4, **sous −30 °C** pour le LTO (son anode ne descend jamais au
+     * potentiel du lithium métallique) ; **false** hors lithium.
+     *
+     * ⚠️ La façade ne coupe pas la charge : elle signale.
+     */
+    bool platingRisk() const {
+        return techPlatingRisk(_model.getTechnology(), _tLast, _iLast);
     }
 
     /**
