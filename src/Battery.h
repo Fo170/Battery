@@ -1,6 +1,6 @@
 /**
  * @file Battery.h
- * @brief Battery v0.1.16 — façade unifiée « tout type de batterie ».
+ * @brief Battery v0.1.17 — façade unifiée « tout type de batterie ».
  * @author FOURNET Olivier (olivier.fournet@free.fr)
  * @license GPL-3.0-only
  *
@@ -12,7 +12,7 @@
  * qui les câble. Aucun algorithme n'est réimplémenté ici :
  *
  *     CoulombsAh           3.1.1  intégrateur PUR (compte, ne modélise rien)
- *     BatteryModels        2.15.0  modèle physique, 20 technologies
+ *     BatteryModels        2.16.0  modèle physique, 20 technologies
  *     BatteryKalman        2.5.0  SoC fusionné + capacité apprise (EKF 2D)
  *     BatteryLifePredictor 1.6.0  usure, SOH, fin de vie
  *     BatteryFusion        1.1.0  arbitrage d'estimations (médiane + MAD)
@@ -83,14 +83,14 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.16"
+#define __BATTERY_H_VERSION__ "0.1.17"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
 // versions du README.md et dans le CHANGELOG.md — ensemble, avec le gitlink
 // du sous-module correspondant.
 #define BATTERY_PIN_COULOMBSAH           "3.1.1"
-#define BATTERY_PIN_BATTERYMODELS        "2.15.0"
+#define BATTERY_PIN_BATTERYMODELS        "2.16.0"
 #define BATTERY_PIN_BATTERYKALMAN        "2.5.0"
 #define BATTERY_PIN_BATTERYLIFEPREDICTOR "1.6.0"
 #define BATTERY_PIN_BATTERYFUSION        "1.1.0"
@@ -508,6 +508,38 @@ public:
 
     /** @return Le nœud thermique interne est-il actif ? */
     bool isThermalNodeOn() const { return _model.isThermalNodeOn(); }
+
+    // ------------------------------------------------------------
+    // Modèle PNGV — v0.1.17
+    // ------------------------------------------------------------
+    /**
+     * @brief Active le modèle PNGV : SoC **lisse** par capacité de bulk, plus
+     *        une tension terminale PNGV **complète** calculée en parallèle.
+     *
+     * `pngvSoC()` devient un 3ᵉ observateur de SoC (continu, sans bissection),
+     * à comparer avec `socVoltage()` et `socCoulomb()`. `pngvVoltage()` prédit
+     * la tension du PNGV complet **sans interférer** avec la tension réellement
+     * utilisée par le filtre (voie OCV-table).
+     */
+    void setPngvModel() { _model.setPngvModel(); }
+    /** @brief Surcharge la capacité de bulk (F) au lieu de l'auto-calibrage. */
+    void setPngvCapacitance(float c_b_f) { _model.setPngvCapacitance(c_b_f); }
+    /** @brief Aligne le SoC PNGV sur un SoC connu (ex. à la restauration). */
+    void setPngvSoC(float soc_pct) { _model.setPngvSoC(soc_pct); }
+    /** @return SoC PNGV (%) — lisse et monotone ; **−1** si désactivé */
+    float pngvSoC() const { return _model.pngvSoC(); }
+    /** @return Tension terminale PNGV complète (V **batterie**) ; **NAN** si off */
+    float pngvVoltage() const {
+        const float v = _model.pngvVoltage();
+        return isnan(v) ? v : v * (float)_model.getCellCount();
+    }
+    /** @return Tension de bulk V_cb (V **batterie**) ; **NAN** si off */
+    float pngvBulkVoltage() const {
+        const float v = _model.pngvBulkVoltage();
+        return isnan(v) ? v : v * (float)_model.getCellCount();
+    }
+    /** @return Le modèle PNGV est-il actif ? */
+    bool isPngvOn() const { return _model.isPngvOn(); }
 
     /**
      * @return Vitesse RELATIVE de croissance SEI (vieillissement calendaire) :

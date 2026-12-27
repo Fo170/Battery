@@ -4,6 +4,23 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.17] — 2026-12-27 — modèle PNGV (SoC lisse + tension parallèle)
+
+### Ajouté
+
+- `setPngvModel()` / `setPngvCapacitance()` / `setPngvSoC()` — capacité de bulk
+  qui intègre le courant en un SoC **lisse** (`pngvSoC()`, 3ᵉ observateur à
+  côté de `socVoltage()` et `socCoulomb()`).
+- `pngvVoltage()` / `pngvBulkVoltage()` — tension terminale PNGV **complète**
+  (V batterie), calculée en parallèle pour **comparaison**, sans interférer
+  avec la voie OCV-table.
+- **Pin `BatteryModels` 2.15.0 → 2.16.0**.
+
+### Non-régression
+
+Modèle **désactivé par défaut** : aucun impact tant que `setPngvModel()` n'est
+pas appelé.
+
 ## [0.1.16] — 2026-12-27 — suivi d'énergie (Wh)
 
 ### Ajouté
