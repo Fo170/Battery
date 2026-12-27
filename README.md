@@ -242,7 +242,7 @@ de vérité par librairie** :
 #define __COULOMBSAH_H_VERSION__             "3.1.1"   // CoulombsAh.h
 #define __BATTERYFUSION_H_VERSION__          "1.1.0"   // BatteryFusion.h
 #define __STATISTIQUES_H_VERSION__           "1.0.0"   // Statistiques.h (externe)
-#define __BATTERY_H_VERSION__                "0.1.23"   // Battery.h (façade)
+#define __BATTERY_H_VERSION__                "0.1.24"   // Battery.h (façade)
 ```
 
 ⚠️ `__COULOMBSAH_H_VERSION__` et non `__COULOMB_H_VERSION__` : ce dernier
@@ -594,7 +594,7 @@ faut d'abord CoulombsAh 3.1.1 (`platforms` + `printDebug`).
 
 ## Récapitulatif — fiche technique
 
-**Workspace `Fo170/Battery` v0.1.23** — conteneur git (branche `main`) +
+**Workspace `Fo170/Battery` v0.1.24** — conteneur git (branche `main`) +
 façade `src/Battery.h`. Licence **GPL-3.0-only**. Header-only, C++11, zéro
 allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
 
@@ -607,7 +607,7 @@ allocation dynamique. Vérification = compilation (`pio run` dans l'exemple).
 | 3 | **BatteryKalman** | 2.5.0 | `__BATTERYKALMAN_H_VERSION__` | SoC fusionné + capacité apprise (EKF 2D), segments ancrés, `SegmentValidator`, garde croisée | 1, 2 | sous-module |
 | 4 | **BatteryLifePredictor** | 1.6.0 | `__BATTERYLIFEPREDICTOR_H_VERSION__` | Usure calendaire + cycles (Miner, rainflow), SOH, EOL, sulfatation, accélération calendaire par techno | 1, 3 | sous-module |
 | 5 | **BatteryFusion** | 1.1.0 | `__BATTERYFUSION_H_VERSION__` | `EstimateArbiter` : médiane + MAD, masque de dépendances, `sigmaFloorRel` | 7 | sous-module |
-| 6 | **Battery** (façade) | 0.1.23 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
+| 6 | **Battery** (façade) | 0.1.24 | `__BATTERY_H_VERSION__` | Classe `Battery` : `begin`/`update` + accesseurs, câblage imposé, garde de versions | 1→5, 7 | `src/Battery.h` |
 | 7 | **Statistiques-Arduino** | 1.0.0 | `__STATISTIQUES_H_VERSION__` | `Statistiques::median()`, `mad()` | — | **externe requise** |
 | 8 | **Persistance** | 1.0.1 | `__PERSISTANCE_H_VERSION__` | Sauvegarde EEPROM / FRAM / LittleFS | — | externe optionnelle |
 

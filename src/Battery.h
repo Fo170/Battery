@@ -83,7 +83,7 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.23"
+#define __BATTERY_H_VERSION__ "0.1.24"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
@@ -134,6 +134,28 @@
 #endif
 #ifndef BATTERY_RELAX_DELTA_SOC
 #define BATTERY_RELAX_DELTA_SOC 20.0f // ΔSoC (%) entre deux ancres pour fermer un segment
+#endif
+// ── Consensus SoC (socFused) : confiances DYNAMIQUES ───────────────────────
+// Chaque source est créditée selon la QUALITÉ de ses paramètres au moment de
+// la fusion (pas une valeur figée). OCV = référence chimie (base plus haute),
+// dégradée par l'incertitude d'ancre, l'absence d'identification et le courant.
+#ifndef BATTERY_SOC_CONF_COULOMB
+#define BATTERY_SOC_CONF_COULOMB 0.70f   // base : crédibilité du compteur coulomb
+#endif
+#ifndef BATTERY_SOC_CONF_OCV
+#define BATTERY_SOC_CONF_OCV 0.85f       // base : crédibilité de l'OCV (avant pénalités)
+#endif
+#ifndef BATTERY_SOC_OCV_UNCERT_K
+#define BATTERY_SOC_OCV_UNCERT_K 0.15f   // pénalité par point d'incertitude d'ancre (u_ancre)
+#endif
+#ifndef BATTERY_SOC_OCV_RLS_BONUS
+#define BATTERY_SOC_OCV_RLS_BONUS 0.10f  // bonus quand R0/R1/τ1 identifiés (AFFRLS)
+#endif
+#ifndef BATTERY_SOC_LOAD_I_A
+#define BATTERY_SOC_LOAD_I_A 0.20f       // au-delà, la correction OCV (I·R) est pénalisée
+#endif
+#ifndef BATTERY_SOC_LOAD_PENALTY
+#define BATTERY_SOC_LOAD_PENALTY 0.85f   // facteur de pénalité sous fort courant
 #endif
 #ifndef BATTERY_LIFE_CHUNK_S
 #define BATTERY_LIFE_CHUNK_S 3600.0f  // pas maximal d'un appel au prédicteur (1 h)
@@ -819,28 +841,56 @@ public:
     // CONSENSUS SoC — v0.1.19 (médiane + MAD des 3 observateurs)
     // ------------------------------------------------------------
     /**
-     * @brief SoC de consensus : fusion robuste des 3 observateurs.
+     * @brief SoC de consensus — fusion par médiane + MAD à confiances DYNAMIQUES.
      *
-     * Fusionne `socCoulomb()` (compteur), `socVoltage()` (OCV) et `pngvSoC()`
-     * (bulk, si activé) par **médiane + MAD** (rejet d'outlier), au lieu du
-     * simple Kalman. Un observateur qui dérive est écarté par les deux autres.
+     * Chaque observateur est crédité selon la QUALITÉ de ses paramètres au
+     * moment de la fusion (v0.1.24) :
+     *  • `socCoulomb()` — compteur ∫I·η·dt : fiable court terme, pénalisé si la
+     *    capacité est hypothétique (`wasInitFromHypothesis`) ou inconnue (0) ;
+     *  • `socVoltage()` — OCV : référence de la CHIMIE (base haute), dégradée
+     *    par l'incertitude d'ancre `u_ancre` (plateau LiFePO4, NiFe/sodium),
+     *    bonifiée si `R0/R1/τ1` sont identifiés (`hasPolarizationFromRLS`),
+     *    pénalisée sous fort courant (correction I·R incertaine) ;
+     *  • `pngvSoC()` — bulk, corrélé au coulomb (même ∫I·dt) → masque COULOMB.
+     *
+     * ⚠️ Deux sources INDÉPENDANTES seulement (coulomb + OCV) : la médiane de
+     *    2 vaut leur moyenne (aucun rejet d'outlier) ; le rejet n'agit qu'avec
+     *    le 3ᵉ observateur (PNGV, opt-in).
      *
      * @return SoC (%) ; retombe sur `soc()` si aucune estimation exploitable.
      */
     float socFused() {
         _socArbiter.reset();
+
         // Coulomb : fiable court terme (∫I·η·dt), dérive long terme (C incertain).
         const float sC = socCoulomb();
-        if (isfinite(sC) && sC >= 0.0f && sC <= 100.0f)
-            _socArbiter.add(sC, 0.70f, SourceMask::COULOMB);
-        // OCV : précis au repos, bruité sous charge (correction I·R).
+        if (isfinite(sC) && sC >= 0.0f && sC <= 100.0f) {
+            float confC = BATTERY_SOC_CONF_COULOMB;
+            if (_kalman.wasInitFromHypothesis()) confC *= 0.85f;   // C_hat hypothétique
+            if (capacity() <= 0.0f) confC = 0.0f;                  // capacité inconnue → figé
+            if (confC > 0.0f)
+                _socArbiter.add(sC, constrain(confC, 0.0f, 1.0f), SourceMask::COULOMB);
+        }
+
+        // OCV : référence de la chimie, dégradée par l'incertitude d'ancre,
+        // l'absence d'identification et le fort courant.
         const float sV = socVoltage();
-        if (isfinite(sV) && sV >= 0.0f && sV <= 100.0f)
-            _socArbiter.add(sV, 0.60f, SourceMask::OCV);
+        if (isfinite(sV) && sV >= 0.0f && sV <= 100.0f) {
+            const float cells = (float)_model.getCellCount();
+            const float vCell = (cells > 0.0f) ? _vLast / cells : _vLast;
+            const float uAncre = _model.ocvAnchorUncertaintyPct(vCell);   // pts de SoC
+            float confV = BATTERY_SOC_CONF_OCV / (1.0f + BATTERY_SOC_OCV_UNCERT_K * uAncre);
+            if (_model.hasPolarizationFromRLS()) confV += BATTERY_SOC_OCV_RLS_BONUS;
+            if (fabsf(_iLast) > BATTERY_SOC_LOAD_I_A) confV *= BATTERY_SOC_LOAD_PENALTY;
+            if (confV > 0.0f)
+                _socArbiter.add(sV, constrain(confV, 0.0f, 1.0f), SourceMask::OCV);
+        }
+
         // PNGV : lisse (bulk), mais intègre le courant comme le coulomb.
         const float sP = pngvSoC();
         if (isfinite(sP) && sP >= 0.0f && sP <= 100.0f)
             _socArbiter.add(sP, 0.50f, SourceMask::COULOMB);
+
         _socFusion = _socArbiter.resolve(BATTERY_FUSION_K, 0, BATTERY_FUSION_SIGMA_FLOOR_REL);
         return _socFusion.valid ? _socFusion.value : soc();
     }

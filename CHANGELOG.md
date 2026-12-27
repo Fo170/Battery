@@ -4,6 +4,26 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.24] — 2026-12-27 — consensus SoC à confiances DYNAMIQUES
+
+### Modifié
+
+- `socFused()` : les confiances ne sont plus figées (0,70 / 0,60 / 0,50) mais
+  **calculées selon la qualité des paramètres** au moment de la fusion :
+  - **coulomb** (`BATTERY_SOC_CONF_COULOMB` 0,70) : pénalisé si `C_hat` est
+    hypothétique (`wasInitFromHypothesis()`) ou si la capacité est inconnue
+    (`capacity() <= 0` → source écartée) ;
+  - **OCV** (`BATTERY_SOC_CONF_OCV` 0,85, base plus haute car référence chimie) :
+    dégradé par l'incertitude d'ancre `u_ancre` (`ocvAnchorUncertaintyPct`),
+    bonifié de `BATTERY_SOC_OCV_RLS_BONUS` si `R0/R1/τ1` identifiés
+    (`hasPolarizationFromRLS()`), pénalisé sous fort courant
+    (`BATTERY_SOC_LOAD_I_A` / `BATTERY_SOC_LOAD_PENALTY`).
+- `@brief` de `socFused()` corrigé : le rejet d'outlier n'agit qu'avec un
+  3ᵉ observateur (PNGV, opt-in) ; avec 2 sources la médiane vaut leur moyenne.
+- 6 macros de réglage ajoutées (surchargeables avant `#include`) :
+  `BATTERY_SOC_CONF_COULOMB`, `BATTERY_SOC_CONF_OCV`, `BATTERY_SOC_OCV_UNCERT_K`,
+  `BATTERY_SOC_OCV_RLS_BONUS`, `BATTERY_SOC_LOAD_I_A`, `BATTERY_SOC_LOAD_PENALTY`.
+
 ## [0.1.23] — 2026-12-27 — pin BatteryModels 2.17.2 (réentrance + doc η)
 
 ### Dépendance
