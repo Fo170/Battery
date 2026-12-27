@@ -4,6 +4,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.14] — 2026-12-27 — hystérésis deux états (Plett)
+
+### Modifié
+
+- **Pin `BatteryModels` 2.13.0 → 2.14.0** : `BatteryModel::setHysteresis2State()`
+  (branches charge/décharge séparées, `h = h_ch + h_dis`), `isHysteresis2State()`.
+  Le mode **1 état reste le défaut** (non-régression) ; accès via
+  `batt.model().setHysteresis2State(...)`.
+
 ## [0.1.13] — 2026-12-27 — briques non branchées : SEI, PSoC/corrosion, SOH ESR
 
 ### Modifié
