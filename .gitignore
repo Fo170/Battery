@@ -25,3 +25,6 @@ copilot-instructions.md
 
 # Artefacts de travail (chasse aux bugs)
 analyse.md
+
+# Binaires des tests natifs (test/)
+test/smoke_battery

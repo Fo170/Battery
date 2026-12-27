@@ -95,6 +95,7 @@ Battery/
 ├── BatteryKalman/         sous-module → Fo170/BatteryKalman     @ v2.5.0
 ├── BatteryLifePredictor/  sous-module → Fo170/BatteryLifePredictor @ v1.6.0
 ├── BatteryFusion/         sous-module → Fo170/BatteryFusion     @ v1.1.0
+├── test/                  test natif de fumée (mock Arduino.h + smoke_battery)
 ├── .gitmodules  .gitignore  LICENSE
 ├── README.md
 └── CHANGELOG.md
@@ -469,7 +470,8 @@ fenêtre **centrée** de ±5 points (`σ_V` = 5 mV/cellule, surchargeable par
 
 ## Compiler et vérifier
 
-Aucun test unitaire dans cet écosystème : **la vérification = la compilation**.
+Pas de suite de tests unitaires formelle : **la vérification = la compilation**
++ le test natif de fumée `test/` (voir plus bas).
 
 ```bash
 # Harnais du dépôt : compile la façade + les cinq sous-modules épinglés
@@ -496,7 +498,19 @@ Dependency Graph
 
 ### Harnais natifs (sans carte)
 
-`BatteryKalman` porte les seuls harnais versionnés de l'écosystème : 10
+**`test/`** (à la racine) porte le test de fumée de la façade : un mock
+`Arduino.h` jetable, un binaire `smoke_battery` qui instancie `Battery` pour
+les **19 technologies + Alkaline**, et un `Makefile`.
+
+```bash
+make -C test            # compile + exécute ; attendu : « === PASS === (0 echec) »
+```
+
+Il vérifie : versions conformes aux pins, `soc() ∈ [0,100]`, `capacity() > 0`,
+aucune valeur NaN, pour chaque technologie alimentée à sa tension nominale
+(courant nul). Il ne valide **pas** la précision des modèles (pas d'oracle).
+
+`BatteryKalman` porte en outre les harnais historiques : 10
 reproductions `doc/_repro_*.cpp` + un contrôle de compilation. Ils s'incluent
 la **vraie** `CoulombsAh` (`Ah_GD`) — aucun compteur n'est mocké :
 
