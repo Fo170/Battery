@@ -4,6 +4,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.25] — 2026-12-27 — modèle PNGV activé par défaut
+
+### Modifié
+
+- `begin()` active désormais le **modèle PNGV** (`_model.setPngvModel()`) :
+  `pngvSoC()` devient le **3ᵉ observateur** du consensus SoC (`socFused()`).
+  Auto-calibré sur la capacité nominale ; sans capacité connue (auto-détection),
+  il reste inactif sans erreur.
+- **Alignement auto** au 1ᵉʳ échantillon : `setPngvSoC(soc())` (sinon le PNGV
+  démarrerait à 100 % — `V_cb = 0` — et intégrerait sur une base fausse).
+- `clearPngvModel()` ajouté (désactivation) ; `setPngvModel()`/`setPngvSoC()`
+  gèrent désormais le drapeau `_pngvAligned`.
+
 ## [0.1.24] — 2026-12-27 — consensus SoC à confiances DYNAMIQUES
 
 ### Modifié

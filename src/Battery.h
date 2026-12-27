@@ -83,7 +83,7 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.24"
+#define __BATTERY_H_VERSION__ "0.1.25"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
@@ -287,6 +287,12 @@ public:
 
         _kalman.begin();
 
+        // Modèle PNGV ACTIVÉ par défaut (v0.1.25) : `pngvSoC()` devient le 3ᵉ
+        // observateur du consensus SoC. Auto-calibré sur la capacité nominale ;
+        // sans capacité connue (auto-détection), il reste inactif sans erreur.
+        // `clearPngvModel()` le désactive.
+        _model.setPngvModel();
+
         _capacityNew = _model.getNominalCapacity();
         _lifeReady   = (_capacityNew > BATTERY_CAPACITY_MIN_AH);
         if (_lifeReady) {
@@ -345,6 +351,14 @@ public:
 
         // 2. Modèle + Kalman (lit le delta de Ah_GD en µC entiers).
         _kalman.update(voltage, current, temperature, dt_s);
+
+        // 2.1. PNGV : aligné sur le SoC du Kalman au PREMIER échantillon (sinon
+        //      il démarrerait à 100 % — V_cb = 0 — et intégrerait sur une base
+        //      fausse). L'écart d'un échantillon d'intégration est négligeable.
+        if (_model.isPngvOn() && !_pngvAligned) {
+            _model.setPngvSoC(soc());
+            _pngvAligned = true;
+        }
 
         // 2bis. Nœud thermique interne (v0.1.15) : prédit T interne — chauffage
         //       Joule I²·R moins perte vers l'ambiance. Désactivé par défaut
@@ -608,12 +622,17 @@ public:
      * à comparer avec `socVoltage()` et `socCoulomb()`. `pngvVoltage()` prédit
      * la tension du PNGV complet **sans interférer** avec la tension réellement
      * utilisée par le filtre (voie OCV-table).
+     *
+     * ⚠️ Activé PAR DÉFAUT dans `begin()` (v0.1.25) ; `clearPngvModel()` le
+     *    désactive. Le SoC PNGV est auto-aligné sur le Kalman au 1ᵉʳ échantillon.
      */
-    void setPngvModel() { _model.setPngvModel(); }
+    void setPngvModel() { _model.setPngvModel(); _pngvAligned = false; }
+    /** @brief Désactive le modèle PNGV (`pngvSoC()` → −1). */
+    void clearPngvModel() { _model.clearPngvModel(); _pngvAligned = false; }
     /** @brief Surcharge la capacité de bulk (F) au lieu de l'auto-calibrage. */
     void setPngvCapacitance(float c_b_f) { _model.setPngvCapacitance(c_b_f); }
     /** @brief Aligne le SoC PNGV sur un SoC connu (ex. à la restauration). */
-    void setPngvSoC(float soc_pct) { _model.setPngvSoC(soc_pct); }
+    void setPngvSoC(float soc_pct) { _model.setPngvSoC(soc_pct); _pngvAligned = true; }
     /** @return SoC PNGV (%) — lisse et monotone ; **−1** si désactivé */
     float pngvSoC() const { return _model.pngvSoC(); }
     /** @return Tension terminale PNGV complète (V **batterie**) ; **NAN** si off */
@@ -1046,6 +1065,7 @@ private:
     float        _capacityNew  = 0.0f;
     bool         _lifeReady    = false;
     bool         _begun        = false;
+    bool         _pngvAligned  = false;   // PNGV aligné sur le SoC du Kalman ?
     FusionResult _fusion;
     FusionResult _socFusion;   // résultat du consensus SoC (v0.1.19)
 
