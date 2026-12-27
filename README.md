@@ -440,6 +440,21 @@ Dependency Graph
 |-- BatteryFusion @ 1.1.0
 ```
 
+### Harnais natifs (sans carte)
+
+`BatteryKalman` porte les seuls harnais versionnés de l'écosystème : 10
+reproductions `doc/_repro_*.cpp` + un contrôle de compilation. Ils s'incluent
+la **vraie** `CoulombsAh` (`Ah_GD`) — aucun compteur n'est mocké :
+
+```bash
+cd BatteryKalman
+g++ -std=c++11 -I doc/_syntax -I src -I ../CoulombsAh/src -fsyntax-only doc/_syntax/test_bk.cpp
+g++ -std=c++11 -I doc/_repro_mocks -I src -I ../CoulombsAh/src \
+    doc/_repro_fusion.cpp -o fusion && ./fusion        # PASS
+g++ -std=c++11 -I doc/_repro_mocks -I src -I ../CoulombsAh/src \
+    doc/_repro_restore.cpp -o restore && ./restore     # K8/K9 OK
+```
+
 ## Démarrer un projet PlatformIO
 
 ### 1. Les dépendances
@@ -627,7 +642,9 @@ détail en [« Plateformes »](#plateformes).
    v0.1.11).
 4. **Aucun test unitaire** : la compilation est la seule non-régression.
    Les harness natifs des étapes (`cmp*.cpp`, hors dépôt) sont à pérenniser
-   dans `test/`.
+   dans `test/`. Côté `BatteryKalman`, les 10 `doc/_repro_*.cpp` et le contrôle
+   de compilation **recompilent et passent** depuis v2.5.0 (mocks `Coulomb.h`
+   supprimés : c'est la vraie `CoulombsAh` qui est incluse).
 5. **Hystérésis 2 états** (Plett) et **modèle thermique interne** (nœud
    batterie) : les deux seuls manques structurels restants du modèle physique.
 
