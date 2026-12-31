@@ -1,6 +1,6 @@
 /**
  * @file Battery.h
- * @brief Battery v0.1.21 — façade unifiée « tout type de batterie ».
+ * @brief Battery v0.1.27 — façade unifiée « tout type de batterie ».
  * @author FOURNET Olivier (olivier.fournet@free.fr)
  * @license GPL-3.0-only
  *
@@ -11,11 +11,11 @@
  * dont les librairies filles sont des SOUS-MODULES épinglés, plus cet en-tête
  * qui les câble. Aucun algorithme n'est réimplémenté ici :
  *
- *     CoulombsAh           3.1.1  intégrateur PUR (compte, ne modélise rien)
- *     BatteryModels        2.16.0  modèle physique, 20 technologies
- *     BatteryKalman        2.5.0  SoC fusionné + capacité apprise (EKF 2D)
- *     BatteryLifePredictor 1.6.0  usure, SOH, fin de vie
- *     BatteryFusion        1.1.0  arbitrage d'estimations (médiane + MAD)
+ *     CoulombsAh           3.1.2  intégrateur PUR (compte, ne modélise rien)
+ *     BatteryModels        2.17.3  modèle physique, 20 technologies
+ *     BatteryKalman        2.5.1  SoC fusionné + capacité apprise (EKF 2D)
+ *     BatteryLifePredictor 1.6.1  usure, SOH, fin de vie
+ *     BatteryFusion        1.1.1  arbitrage d'estimations (médiane + MAD)
  *
  * Dépendance EXTERNE (pas un sous-module de ce dépôt) : `Statistiques-Arduino`
  * 1.0.0, dont `BatteryFusion.h` inclut `Statistiques.h`. Son dossier local est
@@ -83,17 +83,17 @@
 #include "BatteryFusion.h"
 
 // Version de la librairie (source UNIQUE)
-#define __BATTERY_H_VERSION__ "0.1.26"
+#define __BATTERY_H_VERSION__ "0.1.27"
 
 // ── Versions ÉPINGLÉES des cinq librairies agrégées ─────────────────────────
 // Toute modification de l'une d'elles se répercute ICI, dans le tableau de
 // versions du README.md et dans le CHANGELOG.md — ensemble, avec le gitlink
 // du sous-module correspondant.
 #define BATTERY_PIN_COULOMBSAH           "3.1.2"
-#define BATTERY_PIN_BATTERYMODELS        "2.17.2"
+#define BATTERY_PIN_BATTERYMODELS        "2.17.3"
 #define BATTERY_PIN_BATTERYKALMAN        "2.5.1"
 #define BATTERY_PIN_BATTERYLIFEPREDICTOR "1.6.1"
-#define BATTERY_PIN_BATTERYFUSION        "1.1.0"
+#define BATTERY_PIN_BATTERYFUSION        "1.1.1"
 
 // ── Réglages par défaut (surchargeables par #define avant #include) ─────────
 #ifndef BATTERY_ETA_CHARGE
@@ -135,6 +135,9 @@
 #ifndef BATTERY_RELAX_DELTA_SOC
 #define BATTERY_RELAX_DELTA_SOC 20.0f // ΔSoC (%) entre deux ancres pour fermer un segment
 #endif
+#ifndef BATTERY_ENERGY_DELTA_SOC
+#define BATTERY_ENERGY_DELTA_SOC 20.0f // ΔSoC (%) pour fermer un segment énergétique
+#endif
 // ── Consensus SoC (socFused) : confiances DYNAMIQUES ───────────────────────
 // Chaque source est créditée selon la QUALITÉ de ses paramètres au moment de
 // la fusion (pas une valeur figée). OCV = référence chimie (base plus haute),
@@ -144,6 +147,9 @@
 #endif
 #ifndef BATTERY_SOC_CONF_OCV
 #define BATTERY_SOC_CONF_OCV 0.85f       // base : crédibilité de l'OCV (avant pénalités)
+#endif
+#ifndef BATTERY_SOC_CONF_PNGV
+#define BATTERY_SOC_CONF_PNGV 0.50f      // crédibilité du bulk PNGV (corrélé au coulomb)
 #endif
 #ifndef BATTERY_SOC_OCV_UNCERT_K
 #define BATTERY_SOC_OCV_UNCERT_K 0.15f   // pénalité par point d'incertitude d'ancre (u_ancre)
@@ -375,7 +381,7 @@ public:
             if (isnan(_segSocStart)) _segSocStart = soc();
             if (isfinite(dE)) _segWh += dE;
             const float dSoc = soc() - _segSocStart;
-            if (fabsf(dSoc) >= 20.0f) {
+            if (fabsf(dSoc) >= BATTERY_ENERGY_DELTA_SOC) {
                 const float vNom = techNominalVoltagePerCell(_model.getTechnology())
                                  * (float)_model.getCellCount();
                 if (vNom > 0.0f && fabsf(dSoc) > 0.01f)
@@ -893,7 +899,8 @@ public:
         if (isfinite(sC) && sC >= 0.0f && sC <= 100.0f) {
             float confC = BATTERY_SOC_CONF_COULOMB;
             if (_kalman.wasInitFromHypothesis()) confC *= 0.85f;   // C_hat hypothétique
-            if (capacity() <= 0.0f) confC = 0.0f;                  // capacité inconnue → figé
+            const float capAh = capacity();
+            if (!isfinite(capAh) || capAh <= 0.0f) confC = 0.0f;   // capacité inconnue/NaN → figé
             if (confC > 0.0f)
                 _socArbiter.add(sC, constrain(confC, 0.0f, 1.0f), SourceMask::COULOMB);
         }
@@ -915,7 +922,7 @@ public:
         // PNGV : lisse (bulk), mais intègre le courant comme le coulomb.
         const float sP = pngvSoC();
         if (isfinite(sP) && sP >= 0.0f && sP <= 100.0f)
-            _socArbiter.add(sP, 0.50f, SourceMask::COULOMB);
+            _socArbiter.add(sP, BATTERY_SOC_CONF_PNGV, SourceMask::COULOMB);
 
         _socFusion = _socArbiter.resolve(BATTERY_FUSION_K, 0, BATTERY_FUSION_SIGMA_FLOOR_REL);
         return _socFusion.valid ? _socFusion.value : soc();

@@ -4,6 +4,23 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Ce dépôt est un **workspace** : il ne contient aucun algorithme, seulement le
 jeu de versions des librairies filles et la façade qui les câble.
 
+## [0.1.27] — 2026-12-31 — robustesse (consensus SoC) + pins du cycle 3
+
+### Corrigé
+
+- `socFused()` — la confiance coulomb gelait sur `capacity() <= 0` sans filtrer
+  NaN (`NaN <= 0` est faux → confiance non pénalisée). Garde `isfinite` ajoutée.
+- `socFused()` — confiance PNGV figée `0.50f` en dur → `BATTERY_SOC_CONF_PNGV`
+  (surchargeable, cohérent avec les autres `BATTERY_SOC_CONF_*`).
+- Segment énergétique — seuil `20.0f` en dur → `BATTERY_ENERGY_DELTA_SOC`
+  (distinct de `BATTERY_RELAX_DELTA_SOC` : deux notions réglables séparément).
+- Doc d'en-tête : version façade et sous-modules alignées sur les pins réels.
+
+### Dépendances
+
+- `BatteryModels` **2.17.2 → 2.17.3** (SocEkf/RlsIdentifier/OCV : gardes NaN).
+- `BatteryFusion` **1.1.0 → 1.1.1** (synchronisation header/manifests/CHANGELOG).
+
 ## [0.1.26] — 2026-12-27 — pins des correctifs du cycle 2
 
 ### Corrigé
