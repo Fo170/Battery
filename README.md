@@ -452,7 +452,7 @@ fenêtre **centrée** de ±5 points (`σ_V` = 5 mV/cellule, surchargeable par
 | **UKF / points sigma** | ❌ | — |
 | **Modèle thermique interne** (nœud batterie) | ✅ **v2.15.0 / v0.1.15** — `setThermalNode(c_th, r_th)` + `updateThermal()` prédisent T interne (Joule I²·R moins perte (T−T_amb)/R_th) ; `predictedTemperature()` | `BatteryModel::setThermalNode` / `Battery::setThermalNode` |
 | **SOH par résistance** (ESR) | ✅ **v2.8.0** (lithium), **v2.11.0** (supercap + aiguillage) — `100·(2−facteur)`, ESR doublée = EOL | `tech_LiIon_sohFromEsr`, `tech_Supercap_sohFromEsr`, `techSohFromEsr`, `Battery::sohFromEsr()` |
-| **Hystérésis 2 états** (Plett) | ❌ — 1 état ; réglage plomb exposé (`tech_Pb_hysteresis*`) | — |
+| **Hystérésis 2 états** (Plett) | ✅ **v2.14.0** — `setHysteresis2State()` (branches charge/décharge séparées, `h = h_ch + h_dis`, asymétriques) ; opt-in, le mode 1 état reste le défaut | `BatteryModel::setHysteresis2State` / `isHysteresis2State` |
 | **Interpolation monotone (PCHIP)** | ❌ — linéaire par morceaux | — |
 | **Débruitage Hampel / Savitzky-Golay** | ❌ (la lib `Smoothing` existe dans l'écosystème, non utilisée ici) | — |
 
